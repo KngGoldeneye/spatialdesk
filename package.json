@@ -1,0 +1,51 @@
+{
+  "name": "spatialdesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "vite build && tsx server/index.ts",
+    "dev": "SPATIALDESK_DEV=1 tsx watch --exclude 'data/**' server/index.ts",
+    "serve": "tsx server/index.ts",
+    "build": "vite build",
+    "sandbox": "docker build -t spatialdesk-sandbox sandbox",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run && python3 -m unittest discover -s agent -p 'test_*.py'",
+    "e2e": "node test/e2e.mjs"
+  },
+  "dependencies": {
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.4",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@fontsource/red-hat-mono": "^5.3.1",
+    "@lezer/highlight": "^1.2.5",
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/headless": "^6.0.0",
+    "@xterm/xterm": "^6.0.0",
+    "codemirror": "^6.0.2",
+    "lib0": "^0.2.121",
+    "node-pty": "^1.1.0",
+    "three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "vite": "^8.4.5",
+    "ws": "^8.23.4",
+    "y-codemirror.next": "^0.3.6",
+    "y-protocols": "^1.0.7",
+    "y-websocket": "^3.1.0",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

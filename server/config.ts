@@ -1,0 +1,38 @@
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+const env = process.env
+export const config = {
+  host: env.HOST ?? '127.0.0.1',
+  port: Number(env.PORT ?? 8787),
+  dataDir: path.resolve(env.SPATIALDESK_DATA ?? 'data'),
+  /** 'docker' isolates every terminal. 'local' gives the room a shell on this machine. */
+  sandbox: (env.SPATIALDESK_SANDBOX ?? 'docker') as 'docker' | 'local',
+  image: env.SPATIALDESK_IMAGE ?? 'spatialdesk-sandbox',
+  /** Docker network for terminals. 'none' means no network at all. */
+  network: env.SPATIALDESK_NETWORK ?? 'none',
+  allowedOrigins: (env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean),
+  maxTerminalsPerRoom: 6,
+  maxTerminals: 24,
+  idleMinutes: 10,
+  agent: env.AGENT_PROVIDER !== 'none',
+  dev: env.SPATIALDESK_DEV === '1',
+}
+if (!['docker', 'local'].includes(config.sandbox)) {
+  throw new Error(`SPATIALDESK_SANDBOX must be "docker" or "local", not "${config.sandbox}"`)
+}
+
+/**
+ * Anyone in a room can use its terminals, so joining needs a key. It lives in the invite link's
+ * fragment, which browsers never send in requests or Referer headers.
+ */
+export function loadKey(): string {
+  if (env.SPATIALDESK_KEY) return env.SPATIALDESK_KEY
+  mkdirSync(config.dataDir, { recursive: true })
+  const file = path.join(config.dataDir, 'access-key')
+  if (existsSync(file)) return readFileSync(file, 'utf8').trim()
+  const key = randomBytes(18).toString('base64url')
+  writeFileSync(file, key, { mode: 0o600 })
+  return key
+}

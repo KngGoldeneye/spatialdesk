@@ -1,1 +1,87 @@
-# spatialdesk
+# SpatialDesk
+
+A shared 3D workspace. You are the size of a pushpin, walking around on a cutting mat. Terminals,
+documents, whiteboards and web pages float in front of you, and they are all live. The agents are
+binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
+
+## Run it
+
+You need Node 22+, Python 3.10+ and Docker, plus a C++ toolchain on Linux (one dependency, `node-pty`, compiles there).
+
+```bash
+npm install
+```
+```bash
+npm start
+```
+
+Open the link it prints. The first run builds the terminal sandbox image, which takes a minute or two.
+Open the same link in a second window to see multiplayer. Change `room=` in the link to get another room.
+
+**Try this first:** drag `average.py` by its yellow handle, drop it on Owl, and send "fix this".
+
+## Give the agents a brain
+
+With no model, agents can only run commands and fix simple Python slips (the demo above works).
+
+| Brain | How |
+|---|---|
+| Local, private | Run [Ollama](https://ollama.com) with a model that supports tools, such as `ollama pull qwen3`. It is found automatically. Add `ollama pull nomic-embed-text` for search by meaning. |
+| Claude | `AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=… npm start`. Room contents the agent reads are sent to Anthropic. |
+
+## How it works
+
+```
+Browser (client/)                                Server (server/, Node)
+  WebGL canvas  ── holes ──┐                       /presence  poses, pointers, voice set-up
+  live HTML in CSS 3D ─────┘ one picture           /sync      Yjs document, saved to data/
+  Web Audio: everything has a place                /term      one container per terminal
+  WebRTC: voice goes browser to browser            /agent     tools ◄── agent/ (Python, no packages)
+```
+
+- **3D and HTML together.** Windows are real HTML placed in 3D by CSS, under a WebGL canvas that cuts a
+  transparent, depth-writing hole for each. Things in front really cover them, and you can really type in them.
+  Up close, one CSS pixel is one screen pixel, so text is sharp.
+- **State.** Windows, text and drawings live in one CRDT per room, so simultaneous edits merge. Poses skip it:
+  they are 35-byte binary messages, relayed at once and dropped if a connection falls behind.
+- **Files.** Each document is also a file in `/workspace`, both ways. Edit in the room or in vim.
+- **Agents.** Python decides, the server acts. Tools edit the same CRDT as people do and type into the same
+  terminals, so all agent work is visible and mergeable. Invisible shell marks report when a command ends and its exit code.
+
+## Security
+
+**Anyone with the invite link can run commands in the room's terminals.** Treat the link as a password.
+
+- Terminals run in Docker: not root, no capabilities, read-only system, no network, limits on memory, CPU and processes.
+  This is good isolation, not a virtual machine. For people you do not trust, add gVisor or a VM.
+- `/workspace` is a folder on the host with no total size limit, so a hostile user could fill the disk.
+- The server listens on this machine only. To share it, put it behind an HTTPS proxy that passes the
+  `Host` header through. Browsers only allow microphones over HTTPS or on localhost.
+- Text an agent reads could try to steer it. The sandbox limits what that can achieve; opening the network widens it.
+
+## Settings
+
+| Variable | Default | |
+|---|---|---|
+| `HOST`, `PORT` | `127.0.0.1`, `8787` | Where to listen |
+| `SPATIALDESK_KEY` | random, kept in `data/access-key` | The key in invite links |
+| `SPATIALDESK_DATA` | `data` | Where rooms are saved |
+| `SPATIALDESK_NETWORK` | `none` | Docker network for terminals. `bridge` gives them internet access |
+| `SPATIALDESK_IMAGE` | `spatialdesk-sandbox` | Built from `sandbox/Dockerfile` |
+| `SPATIALDESK_SANDBOX` | `docker` | `local` skips Docker and gives the room **a shell on your machine as you** |
+| `ALLOWED_ORIGINS` | | Extra origins allowed to connect, separated by commas |
+| `AGENT_PROVIDER` | `auto` | `auto`, `ollama`, `anthropic`, `offline` or `none` |
+| `AGENT_MODEL`, `OLLAMA_URL`, `OLLAMA_NUM_CTX` | | Model choice, where Ollama is, its context size |
+| `VITE_STUN` | Google's public server | Set when building. Helps voice connect between networks |
+
+## Work on it
+
+`npm run dev` reloads as you edit. `npm test` runs the server, sandbox and agent tests (sandbox tests need `npm run sandbox` once).
+`npm run e2e` drives two real browsers; see the top of `test/e2e.mjs`.
+
+## Known limits
+
+- Many websites refuse to be embedded, so web page windows stay blank for them.
+- Voice connects everyone to everyone, which suits about six people, and has no TURN relay for strict networks.
+- Agents cannot see whiteboard drawings.
+- No VR: headsets cannot show live HTML inside a WebGL scene.

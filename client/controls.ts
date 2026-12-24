@@ -1,0 +1,245 @@
+import * as THREE from 'three'
+import { FACE, PX_PER_M } from '../shared/protocol.ts'
+import { ease, turn, type Stage } from './scene.ts'
+import type { Room } from './windows.ts'
+
+const EYE = 1.6
+type Mode = 'walk' | 'window' | 'above'
+export const typing = () => {
+  const a = document.activeElement
+  return !!a && (a.matches('input, textarea, select') || (a as HTMLElement).isContentEditable)
+}
+
+/** How you move. Walk freely, stand in front of a window to use it, or look down on the whole desk. */
+export class Controls {
+  mode: Mode = 'walk'
+  window: string | null = null
+  pointer = new THREE.Vector2(9, 9)
+  cursor: THREE.Vector3 | null = null
+  enabled = false
+  private pos = new THREE.Vector3(0, EYE, 3.4)
+  private yaw = 0
+  private pitch = -0.06
+  private orbit = { yaw: 0.35, pitch: 0.75, dist: 14, x: 0, z: -1 }
+  private walkTo: THREE.Vector3 | null = null
+  private keys = new Set<string>()
+  private ray = new THREE.Raycaster()
+  private grab: { id: string; dist: number; from: { x: number; z: number; ry: number } } | null = null
+  private pan: { x: number; y: number; moved: boolean; id: number } | null = null
+
+  constructor(private stage: Stage, private root: HTMLElement, private room: Room, private changed: () => void) {
+    addEventListener('keydown', (e) => {
+      if (!this.enabled || e.ctrlKey || e.metaKey || e.altKey) return
+      // Escape belongs to the shell while you are in one: vim needs it.
+      if (e.key === 'Escape' && this.mode !== 'walk' && !(document.activeElement?.closest('.terminal'))) { this.leave(); return }
+      if (typing() || document.activeElement?.closest('dialog, .popover')) return
+      this.keys.add(e.code)
+      if (/^(Key[WASDQE]|Arrow)/.test(e.code)) {
+        if (this.mode === 'window') this.leave()
+        this.walkTo = null
+        if (e.code.startsWith('Arrow')) e.preventDefault()
+      }
+    })
+    addEventListener('keyup', (e) => this.keys.delete(e.code))
+    addEventListener('blur', () => this.keys.clear())
+    addEventListener('pointermove', (e) => { this.aim(e); this.drag(e) }, true)
+    root.addEventListener('pointerdown', (e) => this.down(e))
+    addEventListener('pointerup', (e) => this.up(e))
+    addEventListener('pointercancel', () => { this.pan = null; this.drop(false) })
+    root.addEventListener('wheel', (e) => {
+      if (this.grab) { e.preventDefault(); this.grab.dist = THREE.MathUtils.clamp(this.grab.dist * (1 - e.deltaY * 0.001), 1.2, 25); return }
+      if (this.inFace(e)) return // let the window scroll
+      e.preventDefault()
+      if (this.mode === 'above') this.orbit.dist = THREE.MathUtils.clamp(this.orbit.dist * (1 + e.deltaY * 0.001), 4, 40)
+      else if (this.mode === 'walk') this.step(0, e.deltaY * 0.004)
+    }, { passive: false })
+  }
+
+  private inFace(e: Event) { return (e.target as Element).closest?.('.face') }
+  private aim(e: PointerEvent) { this.pointer.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2) }
+  private cast(objects: THREE.Object3D[]) {
+    this.ray.setFromCamera(this.pointer, this.stage.camera)
+    return this.ray.intersectObjects(objects, true)[0]
+  }
+
+  private down(e: PointerEvent) {
+    if (!this.enabled || e.button !== 0) return
+    this.aim(e)
+    const face = this.inFace(e)
+    if (face) { this.goTo((face as HTMLElement).dataset.id!); return }
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    const hit = this.cast(this.room.touchable())
+    const id = hit?.object.userData.handle as string | undefined
+    if (id) {
+      const w = this.room.get(id)!
+      this.leave()
+      this.grab = { id, dist: this.stage.camera.position.distanceTo(hit!.point), from: { x: w.get('x'), z: w.get('z'), ry: w.get('ry') } }
+      this.room.dragging = id
+      document.body.classList.add('dragging')
+    } else this.pan = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }
+  }
+
+  private drag(e: PointerEvent) {
+    if (this.grab) return this.carry()
+    const p = this.pan
+    if (!p || p.id !== e.pointerId) return
+    const dx = e.clientX - p.x, dy = e.clientY - p.y
+    if (!p.moved && Math.hypot(dx, dy) < 5) return
+    p.moved = true; p.x = e.clientX; p.y = e.clientY
+    if (this.mode === 'window') this.leave()
+    if (this.mode === 'above') {
+      this.orbit.yaw -= dx * 0.005
+      this.orbit.pitch = THREE.MathUtils.clamp(this.orbit.pitch + dy * 0.004, 0.2, 1.5)
+    } else {
+      this.yaw += dx * 0.0032
+      this.pitch = THREE.MathUtils.clamp(this.pitch + dy * 0.0028, -1.2, 1.1)
+    }
+  }
+
+  private carry() {
+    const g = this.grab!
+    this.ray.setFromCamera(this.pointer, this.stage.camera)
+    const d = this.ray.ray.direction, flat = Math.max(Math.hypot(d.x, d.z), 0.25), c = this.stage.camera.position
+    // From above, slide along the mat. On foot, hold it at arm's length.
+    let x = c.x + (d.x / flat) * g.dist, z = c.z + (d.z / flat) * g.dist
+    if (this.mode === 'above' && d.y < -0.05) { const t = (0.5 - c.y) / d.y; x = c.x + d.x * t; z = c.z + d.z * t }
+    const ry = this.mode === 'above' ? g.from.ry : Math.atan2(c.x - x, c.z - z)
+    this.room.move(g.id, x, z, ry)
+    this.room.offerTo(this.agentUnderPointer())
+  }
+  private agentUnderPointer(): string | null {
+    const g = this.grab
+    if (!g || this.room.get(g.id)?.get('type') === 'agent') return null
+    this.ray.setFromCamera(this.pointer, this.stage.camera)
+    return this.room.agentAt(this.ray.ray)
+  }
+  private drop(ok: boolean) {
+    const g = this.grab
+    if (!g) return
+    const agent = ok ? this.agentUnderPointer() : null
+    this.grab = null
+    this.room.dragging = null
+    this.room.offerTo(null)
+    document.body.classList.remove('dragging')
+    // Handing something over lends it: the window goes back where it was.
+    if (agent) { this.room.move(g.id, g.from.x, g.from.z, g.from.ry); this.room.hand(agent, g.id) }
+    this.room.settle(g.id)
+  }
+
+  private up(e: PointerEvent) {
+    this.drop(true)
+    const p = this.pan
+    if (!p || p.id !== e.pointerId) return
+    this.pan = null
+    if (p.moved) return
+    this.aim(e)
+    const hit = this.cast(this.room.touchable())
+    if (hit?.object.userData.agent) return this.goTo(hit.object.userData.agent)
+    if (this.mode === 'window') return this.leave()
+    const floor = this.cast([this.stage.scene.getObjectByName('floor')!])
+    if (!floor || floor.distance > 60) return
+    if (this.mode === 'above') { this.pos.set(floor.point.x, EYE, floor.point.z); this.leave() }
+    else this.walkTo = floor.point.clone()
+  }
+
+  /** Walk up to a window and look at it squarely. */
+  goTo(id: string) {
+    if (!this.room.get(id) || (this.mode === 'window' && this.window === id)) return
+    this.mode = 'window'; this.window = id; this.walkTo = null
+    this.room.focus(id)
+    this.changed()
+  }
+  leave() {
+    if (this.mode === 'walk') return
+    if (this.mode === 'window') {
+      const c = this.stage.camera
+      this.pos.set(c.position.x, EYE, c.position.z)
+      this.pitch = 0
+      const w = this.window && this.room.get(this.window)
+      if (w) { // a step back, so the window's handle comes into view
+        this.yaw = w.get('ry')
+        this.pos.x += Math.sin(this.yaw) * 0.9; this.pos.z += Math.cos(this.yaw) * 0.9
+      }
+      if (document.activeElement?.closest('.face')) (document.activeElement as HTMLElement).blur()
+    }
+    this.mode = 'walk'; this.window = null
+    this.room.focus(null)
+    this.changed()
+  }
+  above() {
+    if (this.mode === 'above') return this.leave()
+    this.leave()
+    Object.assign(this.orbit, { x: this.pos.x - Math.sin(this.yaw) * 3, z: this.pos.z - Math.cos(this.yaw) * 3, yaw: this.yaw + 0.3 })
+    this.mode = 'above'
+    this.changed()
+  }
+
+  private step(right: number, back: number) {
+    this.pos.x += Math.cos(this.yaw) * right + Math.sin(this.yaw) * back
+    this.pos.z += -Math.sin(this.yaw) * right + Math.cos(this.yaw) * back
+  }
+
+  /** Where a new window should appear: in front of you, clear of the others. */
+  spot() {
+    for (let i = 0; i < 24; i++) {
+      const a = this.yaw + Math.ceil(i / 2) * (i % 2 ? 0.55 : -0.55), r = 3.4 + Math.floor(i / 11) * 2.4
+      const x = this.pos.x - Math.sin(a) * r, z = this.pos.z - Math.cos(a) * r
+      if (this.room.clear(x, z)) return { x, z, ry: Math.atan2(this.pos.x - x, this.pos.z - z) }
+    }
+    return { x: this.pos.x - Math.sin(this.yaw) * 6, z: this.pos.z - Math.cos(this.yaw) * 6, ry: this.yaw }
+  }
+
+  get pose() {
+    const t = this.stage.camera.rotation
+    return { x: this.stage.camera.position.x, y: this.mode === 'above' ? EYE : this.stage.camera.position.y, z: this.stage.camera.position.z, yaw: t.y, pitch: t.x }
+  }
+
+  update(dt: number) {
+    const cam = this.stage.camera
+    const k = (...c: string[]) => c.some((x) => this.keys.has(x))
+    if (this.mode === 'walk') {
+      const fast = k('ShiftLeft', 'ShiftRight') ? 2.2 : 1
+      const f = Number(k('KeyS', 'ArrowDown')) - Number(k('KeyW', 'ArrowUp')), r = Number(k('KeyD')) - Number(k('KeyA'))
+      this.yaw += (Number(k('KeyQ', 'ArrowLeft')) - Number(k('KeyE', 'ArrowRight'))) * dt * 1.7
+      const n = Math.hypot(f, r) || 1
+      this.step((r / n) * dt * 4 * fast, (f / n) * dt * 4 * fast)
+      if (this.walkTo) {
+        const dx = this.walkTo.x - this.pos.x, dz = this.walkTo.z - this.pos.z, d = Math.hypot(dx, dz)
+        const s = Math.min(d, dt * Math.max(3, d * 2.2))
+        if (d < 0.05) this.walkTo = null
+        else { this.pos.x += (dx / d) * s; this.pos.z += (dz / d) * s }
+      }
+      this.approach(cam, this.pos, this.yaw, this.pitch, ease(12, dt))
+    } else if (this.mode === 'above') {
+      const o = this.orbit, mv = dt * o.dist * 0.7
+      const f = Number(k('KeyS', 'ArrowDown')) - Number(k('KeyW', 'ArrowUp')), r = Number(k('KeyD', 'ArrowRight')) - Number(k('KeyA', 'ArrowLeft'))
+      o.x += (Math.cos(o.yaw) * r + Math.sin(o.yaw) * f) * mv; o.z += (-Math.sin(o.yaw) * r + Math.cos(o.yaw) * f) * mv
+      const c = Math.cos(o.pitch) * o.dist
+      this.approach(cam, new THREE.Vector3(o.x + Math.sin(o.yaw) * c, Math.sin(o.pitch) * o.dist, o.z + Math.cos(o.yaw) * c), o.yaw, -o.pitch, ease(7, dt))
+    } else {
+      const w = this.room.get(this.window!)
+      if (!w) { this.mode = 'walk'; this.window = null; this.changed(); return }
+      // Stand exactly where one CSS pixel covers one screen pixel (or further back if it would not fit):
+      // text is sharp, and widgets that measure the mouse in pixels stay accurate.
+      const [fw, fh] = FACE[w.get('type') as keyof typeof FACE]
+      const top = 56, bottom = 104
+      const s = Math.min(1, (innerHeight - top - bottom) / fh, (innerWidth - 24) / fw)
+      const half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))
+      const d = innerHeight / (2 * half * PX_PER_M * s), ry = w.get('ry')
+      const y = w.get('y') - (bottom - top) / 2 / (PX_PER_M * s)
+      this.approach(cam, new THREE.Vector3(w.get('x') + Math.sin(ry) * d, y, w.get('z') + Math.cos(ry) * d), ry, 0, ease(9, dt))
+    }
+    if (this.grab) this.carry()
+    const hit = this.cast([...this.room.touchable(), this.stage.scene.getObjectByName('floor')!])
+    this.cursor = hit && hit.distance < 30 && Math.abs(this.pointer.x) <= 1 ? hit.point : null
+    this.root.style.cursor = this.grab ? 'grabbing' : hit?.object.userData.handle ? 'grab' : hit?.object.userData.agent ? 'pointer' : ''
+  }
+
+  private approach(cam: THREE.PerspectiveCamera, p: THREE.Vector3, yaw: number, pitch: number, k: number) {
+    cam.position.lerp(p, k)
+    if (cam.position.distanceToSquared(p) < 1e-7) cam.position.copy(p)
+    cam.rotation.set(cam.rotation.x + (pitch - cam.rotation.x) * k, turn(cam.rotation.y, yaw, k), 0, 'YXZ')
+    if (Math.abs(cam.rotation.x - pitch) < 1e-5) cam.rotation.x = pitch
+    cam.updateMatrixWorld()
+  }
+}

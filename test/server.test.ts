@@ -1,0 +1,113 @@
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { WebSocket } from 'ws'
+import * as Y from 'yjs'
+import { decodePose, encodePose } from '../shared/protocol.ts'
+import { Desk, KEY, until } from './helpers.ts'
+
+const desk = new Desk()
+beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local' }))
+afterAll(() => desk.stop())
+const file = (room: string, name: string) => path.join(desk.data, 'rooms', room, 'workspace', name)
+
+const closeCode = (url: string, headers = {}) => new Promise<number | string>((ok) => {
+  const ws = new WebSocket(url, { headers })
+  ws.on('close', (c) => ok(c)); ws.on('unexpected-response', (_q, r) => ok(r.statusCode!)); ws.on('error', () => {})
+})
+
+test('the door is locked: wrong key, other websites and bad room names are turned away', async () => {
+  for (const kind of ['sync', 'presence', 'term']) {
+    expect(await closeCode(`${desk.ws}/${kind}/test`)).toBe(4003)
+    expect(await closeCode(`${desk.ws}/${kind}/test?key=nope`)).toBe(4003)
+    expect(await closeCode(`${desk.ws}/${kind}/test?key=${KEY}`, { origin: 'https://evil.example' })).toBe(403)
+  }
+  expect(await closeCode(`${desk.ws}/sync/..%2f..?key=${KEY}`)).toBe(404)
+  expect((await fetch(`http://127.0.0.1:${desk.port}/agent/next`, { method: 'POST' })).status).toBe(403)
+  expect((await fetch(`http://127.0.0.1:${desk.port}/..%2f..%2fpackage.json`)).status).toBe(404)
+})
+
+test('two people typing in the same place at once end up with the same text', async () => {
+  const [a, b] = [await desk.join('crdt'), await desk.join('crdt')]
+  const [id] = a.find('document')
+  const [ta, tb] = [a, b].map((r) => r.windows.get(id)!.get('text') as Y.Text)
+  for (let i = 0; i < 40; i++) { ta.insert(0, 'a'); tb.insert(0, 'b'); if (i % 10 === 0) await new Promise((r) => setTimeout(r, 5)) }
+  await until(() => ta.length === tb.length && ta.toString() === tb.toString() && ta.toString().split('def ')[0].match(/[ab]/g)!.length >= 80, 'convergence')
+})
+
+test('a pose reaches the other person well under 50 ms', async () => {
+  const [a, b] = [await desk.socket('/presence/fast'), await desk.socket('/presence/fast')]
+  a.ws.send(JSON.stringify({ t: 'me', name: 'A', color: '#112233' }))
+  await until(() => b.text().includes('"A"'), 'arrival')
+  const times: number[] = []
+  for (let i = 0; i < 100; i++) {
+    const before = b.got.length, t = performance.now()
+    a.ws.send(encodePose({ x: i, y: 1.6, z: 0, yaw: 0.5, pitch: 0, cursor: [1, 2, 3] }))
+    while (b.got.length === before) await new Promise((r) => setImmediate(r))
+    times.push(performance.now() - t)
+    expect(decodePose(b.got.at(-1))!.pose).toMatchObject({ x: i, yaw: 0.5, cursor: [1, 2, 3] })
+  }
+  times.sort((x, y) => x - y)
+  console.log(`pose relay: median ${times[50].toFixed(2)} ms, 95th percentile ${times[95].toFixed(2)} ms`)
+  expect(times[95]).toBeLessThan(50)
+})
+
+test('pages and files mirror each other, and renaming follows', async () => {
+  const r = await desk.join('files')
+  const [, w] = r.find('document')
+  const text: Y.Text = w.get('text')
+  await until(() => existsSync(file('files', 'average.py')), 'file')
+  text.insert(0, '# hi\n')
+  await until(() => readFileSync(file('files', 'average.py'), 'utf8').startsWith('# hi\n'), 'write')
+  writeFileSync(file('files', 'average.py'), 'print("from disk")\n')
+  await until(() => text.toString() === 'print("from disk")\n', 'read back')
+  w.set('title', 'moved.py')
+  await until(() => existsSync(file('files', 'moved.py')) && !existsSync(file('files', 'average.py')), 'rename')
+  w.set('title', '../../escape.py')
+  await until(() => w.get('title') === 'escape.py', 'name cleaned')
+})
+
+test('a symlink planted in the workspace cannot reach files on the host', async () => {
+  const r = await desk.join('links')
+  const [, w] = r.find('document')
+  const secret = path.join(desk.data, 'secret')
+  writeFileSync(secret, 'host secret')
+  await until(() => existsSync(file('links', 'average.py')), 'file')
+  rmSync(file('links', 'average.py'))
+  symlinkSync(secret, file('links', 'average.py'))
+  await new Promise((r) => setTimeout(r, 300))
+  ;(w.get('text') as Y.Text).insert(0, 'overwritten?')
+  await new Promise((r) => setTimeout(r, 700))
+  expect(readFileSync(secret, 'utf8')).toBe('host secret')
+  expect(w.get('text').toString()).not.toContain('host secret')
+})
+
+test('everyone shares one shell, and latecomers see what is on its screen', async () => {
+  const r = await desk.join('shell')
+  const [id] = r.find('terminal')
+  const a = await desk.socket(`/term/shell/${id}`)
+  await until(() => a.text().includes('$'), 'prompt')
+  a.ws.send('echo $((40+2))-done\r')
+  await until(() => a.text().includes('42-done'), 'output')
+  const b = await desk.socket(`/term/shell/${id}`)
+  await until(() => b.text().includes('42-done'), 'replay')
+  r.windows.delete(id)
+  await until(() => a.ws.readyState === 3, 'close')
+})
+
+test('rooms survive a restart, and malformed messages do not end the process', async () => {
+  const r = await desk.join('keep')
+  const s = await desk.socket('/sync/keep')
+  s.ws.send(Buffer.from([0, 2, 255, 255, 255, 1]))
+  const bad = new Y.Map(); bad.set('type', 'agent'); r.windows.set('broken', bad as any)
+  const p = await desk.socket('/presence/keep')
+  p.ws.send(JSON.stringify({ t: 'ask', win: 'broken', text: 'x' })); p.ws.send('{nope'); p.ws.send('null')
+  r.windows.delete('broken')
+  ;(r.find('document')[1].get('text') as Y.Text).insert(0, '# remember me\n')
+  await new Promise((x) => setTimeout(x, 300))
+  expect(desk.proc.exitCode).toBe(null)
+  await desk.kill()
+  await desk.start({ SPATIALDESK_SANDBOX: 'local' })
+  const again = await desk.join('keep')
+  expect(again.find('document')[1].get('text').toString()).toMatch(/^# remember me/)
+})

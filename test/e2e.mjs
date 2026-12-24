@@ -1,0 +1,119 @@
+// Drives the real app in two browsers: npm run build && npm run e2e
+// Needs Playwright (npm i --no-save playwright && npx playwright install chromium) and Docker with the sandbox image.
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
+import path from 'node:path'
+import assert from 'node:assert/strict'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const shots = path.resolve('test/shots'), data = mkdtempSync(path.join(os.tmpdir(), 'spatialdesk-e2e-')), PORT = '8799'
+mkdirSync(shots, { recursive: true })
+const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT, SPATIALDESK_DATA: data, SPATIALDESK_KEY: 'k', AGENT_PROVIDER: 'offline' } })
+await new Promise((ok) => server.stdout.on('data', (d) => /Agents:/.test(d) && ok()))
+const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+const errors = []
+let step = 0
+const pass = (what) => console.log(`ok ${++step}  ${what}`)
+
+async function enter(name) {
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, deviceScaleFactor: 1, permissions: ['microphone'] })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(12_000)
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
+  page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`))
+  await page.goto(`http://127.0.0.1:${PORT}/?debug#room=demo&key=k`)
+  await page.fill('input[name=name]', name)
+  await page.click('.door .primary')
+  await page.waitForFunction(() => window.desk.windows.size >= 4)
+  return page
+}
+const idOf = (p, type) => p.evaluate((t) => [...desk.windows].find(([, w]) => w.get('type') === t)[0], type)
+/** Where something in the room is on the screen. */
+const onScreen = (p, id, part) => p.evaluate(([id, part]) => {
+  const o = part === 'clip' ? desk.room.clips.get(id).group : desk.room.items.get(id).handle
+  const v = o.getWorldPosition(o.position.clone()); if (part === 'clip') v.y += 0.4
+  v.project(desk.stage.camera)
+  return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]
+}, [id, part])
+const settle = (p) => p.waitForFunction(() => { const c = desk.stage.camera.position, s = `${c.x.toFixed(3)},${c.y.toFixed(3)},${c.z.toFixed(3)}`; const same = window.__at === s; window.__at = s; return same }, null, { polling: 250 })
+
+try {
+  const ada = await enter('Ada')
+  const lin = await enter('Lin')
+  const [doc, term, agent, board] = await Promise.all(['document', 'terminal', 'agent', 'whiteboard'].map((t) => idOf(ada, t)))
+
+  await lin.keyboard.down('d'); await lin.waitForTimeout(500); await lin.keyboard.up('d')
+  const x = await lin.evaluate(() => desk.stage.camera.position.x)
+  await ada.waitForFunction((x) => { const p = [...desk.pins.values()][0]; return p && p.name === 'Lin' && p.group.position.x > 0.3 }, x)
+  pass('Ada sees Lin walk')
+
+  await settle(ada)
+  const [hx, hy] = await onScreen(ada, doc, 'handle'), [cx, cy] = await onScreen(ada, agent, 'clip')
+  await ada.mouse.move(hx, hy); await ada.waitForTimeout(200)
+  await ada.mouse.down(); await ada.mouse.move((hx + cx) / 2, hy, { steps: 4 }); await ada.waitForTimeout(300)
+  await ada.mouse.move(cx, cy, { steps: 4 }); await ada.waitForTimeout(300)
+  await ada.screenshot({ path: shots + '/1-handing-over.png' })
+  await ada.mouse.up()
+  await lin.waitForFunction(([a, d]) => desk.windows.get(a).get('holding').has(d), [agent, doc])
+  pass('Ada drags the page onto Owl, and Lin sees Owl holding it')
+
+  await ada.evaluate((id) => desk.controls.goTo(id), agent); await settle(ada)
+  await ada.fill('.agent textarea', 'Fix this'); await ada.keyboard.press('Enter')
+  await lin.waitForFunction((t) => [...desk.windows.values()].some((w) => w.get('at') === t), term)
+  await lin.evaluate(() => { desk.controls.pos.set(0.3, 1.6, 2.6) }); await lin.waitForTimeout(600)
+  await lin.screenshot({ path: shots + '/2-owl-working.png' })
+  await ada.waitForFunction((d) => desk.windows.get(d).get('text').toString().includes('len(values)'), doc)
+  await ada.waitForFunction((a) => desk.windows.get(a).get('status') === 'idle', agent)
+  await ada.waitForTimeout(300)
+  await ada.screenshot({ path: shots + '/3-owl-done.png' })
+  pass('Owl runs the page, fixes it, and runs it again')
+
+  await lin.evaluate((id) => desk.controls.goTo(id), doc); await settle(lin)
+  await lin.click('.document .cm-line:last-child'); await lin.keyboard.press('Control+End'); await lin.keyboard.type('print("typed by Lin")\n')
+  await ada.waitForFunction((d) => desk.windows.get(d).get('text').toString().includes('typed by Lin'), doc)
+  await lin.click('.document .run')
+  await ada.waitForFunction(() => /^typed by Lin/m.test([...document.querySelectorAll('.xterm-rows > div')].map((d) => d.textContent).join('\n')))
+  pass('Lin edits the page and presses Run; Ada sees the output')
+
+  await ada.evaluate((id) => desk.controls.goTo(id), doc); await settle(ada); await ada.waitForTimeout(300)
+  await ada.screenshot({ path: shots + '/4-editing-together.png' })
+
+  await ada.evaluate((id) => desk.controls.goTo(id), board); await settle(ada)
+  const box = await ada.locator('.whiteboard canvas').boundingBox()
+  await ada.mouse.move(box.x + 200, box.y + 200); await ada.mouse.down()
+  for (let i = 0; i < 30; i++) await ada.mouse.move(box.x + 200 + i * 12, box.y + 200 + Math.sin(i / 3) * 70)
+  await ada.mouse.up()
+  const pts = await lin.waitForFunction((b) => { const s = desk.windows.get(b).get('strokes'); return s.length === 1 && s.get(0).get('points').length > 40 && s.get(0).get('points').toArray().slice(0, 2) }, board)
+  const [px, py] = await pts.jsonValue()
+  assert.ok(Math.abs(px - 200) < 3 && Math.abs(py - 200) < 3, `the mark landed at ${px},${py}, not under the pointer`)
+  pass('A whiteboard mark lands under the pointer and reaches Lin')
+
+  await ada.click('.whiteboard [aria-label^=Close]')
+  await lin.waitForFunction((b) => !desk.windows.has(b), board)
+  await ada.click('.toast button')
+  await lin.waitForFunction((b) => desk.windows.get(b)?.get('strokes').length === 1, board)
+  pass('Closing a whiteboard can be undone, drawing included')
+
+  await ada.click('[aria-label=Microphone]')
+  await lin.waitForFunction(() => { const l = [...(desk.voice?.links.values() ?? [])][0]; return l?.pc.connectionState === 'connected' && l.panner && l.meter })
+  await lin.waitForFunction(() => { const l = [...desk.voice.links.values()][0], b = new Float32Array(256); l.meter.getFloatTimeDomainData(b); return b.some((v) => Math.abs(v) > 0.005) })
+  pass("Lin hears Ada's microphone, placed in the room")
+
+  await ada.click('.ruler >> text=Agent'); await settle(ada)
+  assert.equal(await ada.evaluate(() => desk.room.clips.size), 2)
+  await ada.click('.back'); await ada.click('.ruler >> text=From above'); await settle(ada); await ada.waitForTimeout(400)
+  await ada.screenshot({ path: shots + '/5-from-above.png' })
+  pass('A second agent joins, and the desk can be seen from above')
+  assert.deepEqual(errors, [])
+  pass('No errors in either browser')
+} catch (e) {
+  for (const [i, c] of browser.contexts().entries()) await c.pages()[0]?.screenshot({ path: `${shots}/failed-${i}.png` }).catch(() => {})
+  console.error(e, errors)
+  process.exitCode = 1
+} finally {
+  await browser.close()
+  await new Promise((r) => { server.once('exit', r); server.kill() })
+  rmSync(data, { recursive: true, force: true })
+}
