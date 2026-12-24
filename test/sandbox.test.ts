@@ -1,13 +1,12 @@
-import { execFileSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import * as Y from 'yjs'
-import { Desk, hasDocker, until } from './helpers.ts'
+import { containersOf, Desk, hasDocker, until } from './helpers.ts'
 
 describe.skipIf(!hasDocker)('in Docker (run "npm run sandbox" first)', () => {
   const desk = new Desk()
   beforeAll(() => desk.start({ AGENT_PROVIDER: 'offline' }))
   afterAll(() => desk.stop())
-  const containers = () => execFileSync('docker', ['ps', '-q', '--filter', 'name=spatialdesk-']).toString().split('\n').filter(Boolean)
+  const containers = () => containersOf(desk)
 
   test('a shell is boxed in, and its container goes away with the window', async () => {
     const r = await desk.join('box')

@@ -96,7 +96,8 @@ Browser (client/)                                Server (server/, Node)
 
 - Terminals run in Docker: not root, no capabilities, read-only system, no network, limits on memory, CPU and processes.
   This is good isolation, not a virtual machine. For people you do not trust, add gVisor or a VM.
-- `/workspace` is a folder on the host with no total size limit, so a hostile user could fill the disk.
+- Terminals cannot fill the disk. Each room gets 1 GB of files, and the last 2 GB of the disk are never given out. Past either,
+  the room's shells restart able to delete but not write. The server checks every second or so, so a room can briefly overshoot.
 - The server listens on this machine only. To share it, put it behind an HTTPS proxy that passes the
   `Host` header through. Browsers only allow microphones over HTTPS or on localhost.
 - Text an agent reads could try to steer it. The sandbox limits what that can achieve; opening the network widens it.
@@ -110,6 +111,8 @@ Browser (client/)                                Server (server/, Node)
 | `SPATIALDESK_KEY` | random, kept in `data/access-key` | The key in invite links |
 | `SPATIALDESK_DATA` | `data` | Where rooms are saved |
 | `SPATIALDESK_NETWORK` | `none` | Docker network for terminals. `bridge` gives them internet access |
+| `SPATIALDESK_ROOM_MB` | `1024` | File space for each room's terminals |
+| `SPATIALDESK_FREE_MB` | `2048` | Disk space that terminals may never use up |
 | `SPATIALDESK_IMAGE` | `spatialdesk-sandbox` | Built from `sandbox/Dockerfile` |
 | `SPATIALDESK_SANDBOX` | `docker` | `local` skips Docker and gives the room **a shell on your machine as you** |
 | `ALLOWED_ORIGINS` | | Extra origins allowed to connect, separated by commas |

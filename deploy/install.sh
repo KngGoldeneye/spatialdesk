@@ -81,6 +81,10 @@ write_config() {
 SPATIALDESK_URL=https://$DOMAIN
 SPATIALDESK_DATA=$DATA
 
+# File space for each room's terminals, and disk space they may never use up, in MB.
+#SPATIALDESK_ROOM_MB=1024
+#SPATIALDESK_FREE_MB=2048
+
 # To let the agents think with Claude, fill in the key and remove both # signs.
 #AGENT_PROVIDER=anthropic
 #ANTHROPIC_API_KEY=

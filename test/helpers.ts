@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import os from 'node:os'
@@ -15,6 +16,9 @@ export const until = async <T>(f: () => T | Promise<T>, what: string, ms = 15_00
   throw new Error('Timed out waiting for ' + what)
 }
 
+/** This server's own containers; other test files run theirs at the same time. */
+export const containersOf = (desk: Desk) => execFileSync('docker', ['ps', '-q', '--filter', 'label=spatialdesk=' + createHash('sha1').update(desk.data).digest('hex').slice(0, 12)]).toString().split('\n').filter(Boolean)
+
 export class Desk {
   data = mkdtempSync(path.join(os.tmpdir(), 'spatialdesk-test-'))
   port = 0
@@ -29,6 +33,7 @@ export class Desk {
     await until(() => this.log.includes('ready') || (this.proc.exitCode !== null && Promise.reject(new Error(this.log))), 'server')
     return this
   }
+  async restart(env: Record<string, string> = {}) { await this.kill(); return this.start(env) }
   get ws() { return `ws://127.0.0.1:${this.port}` }
   async join(room = 'test') {
     const doc = new Y.Doc()

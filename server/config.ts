@@ -6,6 +6,11 @@ const env = process.env
 /** Where people reach the server, if not at HOST:PORT. Codespaces gives each port its own address. */
 const publicUrl = (env.SPATIALDESK_URL || (env.CODESPACE_NAME && env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
   ? `https://${env.CODESPACE_NAME}-${env.PORT ?? 8787}.${env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}` : '')).replace(/\/+$/, '')
+const megabytes = (name: string, fallback: number) => {
+  const n = Number(env[name] || fallback)
+  if (!Number.isFinite(n) || n < 0) throw new Error(`${name} must be a number of megabytes, not "${env[name]}"`)
+  return n
+}
 export const config = {
   host: env.HOST ?? '127.0.0.1',
   port: Number(env.PORT ?? 8787),
@@ -20,6 +25,9 @@ export const config = {
   allowedOrigins: [...(env.ALLOWED_ORIGINS ?? '').split(','), publicUrl && new URL(publicUrl).origin].filter(Boolean),
   maxTerminalsPerRoom: 6,
   maxTerminals: 24,
+  /** File space for each room's terminals, and disk space that terminals may never use up. */
+  roomMb: megabytes('SPATIALDESK_ROOM_MB', 1024),
+  freeMb: megabytes('SPATIALDESK_FREE_MB', 2048),
   idleMinutes: 10,
   heartbeatMs: Number(env.SPATIALDESK_HEARTBEAT_MS ?? 30_000),
   agent: env.AGENT_PROVIDER !== 'none',

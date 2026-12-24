@@ -11,6 +11,7 @@ import { STARTER } from '../shared/starter.ts'
 import { config } from './config.ts'
 import { FileMirror } from './files.ts'
 import { Terminal } from './terminals.ts'
+import { whyFull } from './space.ts'
 import * as agents from './agents.ts'
 
 const SYNC = 0, AWARENESS = 1
@@ -30,6 +31,7 @@ export class Room {
   private terminals = new Map<string, Terminal>()
   private nextId = 1
   private saveTimer?: NodeJS.Timeout
+  private spaceTimer?: NodeJS.Timeout
   private idleTimer?: NodeJS.Timeout
   private file: string
 
@@ -100,7 +102,17 @@ export class Room {
     if (this.windows.get(id)?.get('type') !== 'terminal' || this.terminals.size >= config.maxTerminalsPerRoom) return null
     const t = new Terminal(this.files.dir, () => this.files.flush())
     this.terminals.set(id, t)
+    if (config.sandbox === 'docker') this.spaceTimer ??= setTimeout(() => this.watchSpace(), 1000)
     return t
+  }
+
+  /** Looks often, because a program can write a lot in a few seconds. */
+  private async watchSpace() {
+    try {
+      const full = await whyFull(this.files.dir)
+      if (full) for (const t of this.terminals.values()) t.stopWriting(full)
+    } catch (e) { console.error(`room ${this.name}: could not check disk space`, e) }
+    this.spaceTimer = this.terminals.size ? setTimeout(() => this.watchSpace(), 1000) : undefined
   }
 
   // ---- shared document -------------------------------------------------------------------------
@@ -215,8 +227,13 @@ export class Room {
     clearTimeout(this.saveTimer)
     this.saveTimer = undefined
     // Write beside, then swap, so a crash mid-write cannot lose the room.
-    writeFileSync(this.file + '.tmp', Y.encodeStateAsUpdate(this.doc))
-    renameSync(this.file + '.tmp', this.file)
+    try {
+      writeFileSync(this.file + '.tmp', Y.encodeStateAsUpdate(this.doc))
+      renameSync(this.file + '.tmp', this.file)
+    } catch (e: any) { // a full disk, most likely: keep everyone's work in memory and try again
+      console.error(`room ${this.name}: could not save (${e.message}). Trying again in 10 seconds.`)
+      this.saveTimer = setTimeout(() => this.save(), 10_000)
+    }
   }
 
   close() {

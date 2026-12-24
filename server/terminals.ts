@@ -7,6 +7,7 @@ import type { WebSocket } from 'ws'
 import { TERM_COLS, TERM_ROWS } from '../shared/protocol.ts'
 import { config } from './config.ts'
 import { sandboxGid, sandboxUid } from './files.ts'
+import { whyFull } from './space.ts'
 
 // Containers carry a label unique to this data directory, so cleaning up after a crash
 // can never touch another SpatialDesk (or anything else) on the same machine.
@@ -42,14 +43,17 @@ export function removeOrphans() {
   } catch { /* Docker is not running; the first terminal will say so. */ }
 }
 
-export function sandboxArgs(name: string, workspace: string): string[] {
+export function sandboxArgs(name: string, workspace: string, mayWrite: boolean): string[] {
   return [
     'run', '-it', '--rm', '--init', '--name', name, '--label', LABEL, '--hostname', 'desk',
     '--user', `${sandboxUid()}:${sandboxGid()}`,
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
     '--read-only', '--tmpfs', '/tmp:size=64m,mode=1777', '--tmpfs', '/home/desk:size=64m,mode=1777',
     '--network', config.network, '--memory', '512m', '--memory-swap', '512m', '--cpus', '1', '--pids-limit', '128',
-    '--ulimit', 'fsize=67108864', '--detach-keys', 'ctrl-^,ctrl-^',
+    // A file size limit of zero stops all writing but still allows deleting.
+    '--ulimit', `fsize=${mayWrite ? 64 << 20 : 0}`,
+    // Docker would otherwise keep a copy of everything ever printed, without limit.
+    '--log-driver', 'none', '--detach-keys', 'ctrl-^,ctrl-^',
     '--mount', `type=bind,source=${workspace},target=/workspace`, '--workdir', '/workspace',
     ...Object.entries(shellEnv('/home/desk')).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
     config.image, 'bash', '--norc', '--noprofile', '-i',
@@ -61,7 +65,9 @@ function shellEnv(home: string) {
     HOME: home, TERM: 'xterm-256color', LANG: 'C.UTF-8', HISTFILE: '', PYTHONDONTWRITEBYTECODE: '1',
     PS1: '\\[\\e[1;33m\\]\\W\\[\\e[0m\\] $ ',
     // Invisible mark printed before each prompt. It tells us a command ended, and its exit code.
-    PROMPT_COMMAND: "printf '\\033]133;D;%s\\007' $?",
+    // The trap: writing past a size limit kills a program by default, the shell included. Ignored, it is an
+    // ordinary error. An interactive bash resets signals as it starts, so this cannot be set from outside.
+    PROMPT_COMMAND: "printf '\\033]133;D;%s\\007' $?; trap '' XFSZ",
   }
 }
 
@@ -77,6 +83,8 @@ export class Terminal {
   private starting = false
   private closed = false
   private atPrompt = false
+  private mayWrite = true
+  private stopped: string | null = null
   private onPrompt = new Set<(code: number) => void>()
 
   constructor(readonly workspace: string, private beforeRun: () => void) {
@@ -102,11 +110,15 @@ export class Terminal {
       if (live >= config.maxTerminals) throw new Error('This server is running as many terminals as it allows. Close one, then press Enter here.')
       live++; counted = true
       await ensureImage(() => this.emit('Building the sandbox image. This happens once and takes a minute or two.\r\n'))
+      const full = config.sandbox === 'docker' ? await whyFull(this.workspace) : null
       if (this.closed) throw new Error('closed')
+      this.mayWrite = !full
+      if (full && !this.stopped) this.warn(full)
+      this.stopped = null
       const opts = { cols: TERM_COLS, rows: TERM_ROWS, name: 'xterm-256color' }
       if (config.sandbox === 'docker') {
         this.container = 'spatialdesk-' + crypto.randomUUID().slice(0, 13)
-        this.pty = spawn('docker', sandboxArgs(this.container, this.workspace), { ...opts, env: process.env as any })
+        this.pty = spawn('docker', sandboxArgs(this.container, this.workspace, this.mayWrite), { ...opts, env: process.env as any })
       } else {
         // Hand over a minimal environment: the server's own may hold API keys.
         const env = { PATH: process.env.PATH ?? '', ...shellEnv(process.env.HOME ?? '/') }
@@ -118,12 +130,23 @@ export class Terminal {
         live--
         this.pty = null; this.atPrompt = false; this.container = ''
         for (const f of [...this.onPrompt]) f(NaN)
-        if (!this.closed) this.emit('\r\n\x1b[2mThe shell has ended. Press Enter to start a new one.\x1b[0m\r\n')
+        if (this.closed) return
+        if (this.stopped) { this.emit('\r\n'); this.warn(this.stopped); void this.start() }
+        else this.emit('\r\n\x1b[2mThe shell has ended. Press Enter to start a new one.\x1b[0m\r\n')
       })
     } catch (e: any) {
       if (counted) live--
       this.emit(`\x1b[33m${String(e.message).replace(/\n/g, '\r\n')}\x1b[0m\r\n`)
     } finally { this.starting = false }
+  }
+
+  private warn(text: string) { this.emit(`\x1b[33m${text}\x1b[0m\r\n`) }
+
+  /** Ends whatever is running, and starts a shell that can only delete. */
+  stopWriting(why: string) {
+    if (!this.pty || !this.container || !this.mayWrite || this.stopped) return
+    this.stopped = why
+    execFile('docker', ['rm', '-f', this.container], (e) => { if (e) { console.error('could not stop a full terminal:', e.message); this.stopped = null } })
   }
 
   private emit(data: string) {
@@ -169,9 +192,10 @@ export class Terminal {
     // Clear anything half-typed, then paste as one block so a multi-line command runs as one.
     this.pty.write('\x05\x15\x1b[200~' + command.replace(/\x1b/g, '').replace(/\r?\n/g, '\r') + '\x1b[201~\r')
     const code = await finished
+    if (Number.isNaN(code)) throw new Error(this.stopped ?? 'The shell ended before the command finished.')
     const output = this.lines(from && !from.isDisposed ? from.line : 0)
     from?.dispose()
-    return { output, exitCode: code === null || Number.isNaN(code) ? null : code, timedOut: code === null }
+    return { output, exitCode: code, timedOut: code === null }
   }
 
   interrupt() { this.pty?.write('\x03') }
