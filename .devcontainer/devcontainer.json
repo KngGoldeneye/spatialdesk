@@ -3,7 +3,7 @@
   "name": "SpatialDesk",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
   // Terminals are Docker containers, so the codespace needs a Docker of its own.
-  "features": { "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false } },
+  "features": { "ghcr.io/devcontainers/features/docker-in-docker:4": { "moby": false } },
   "onCreateCommand": "npm ci",
   "postStartCommand": "sh .devcontainer/wait-for-docker.sh",
   "postAttachCommand": "npm start",
