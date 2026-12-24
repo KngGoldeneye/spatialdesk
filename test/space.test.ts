@@ -40,6 +40,9 @@ describe.skipIf(!hasDocker)('disk space', () => {
   test('hiding files from the count does not help', async () => {
     const { type } = await shell('hide')
     await type('mkdir h && head -c 1M /dev/zero > h/x && chmod 300 h', process.getuid?.() === 0 ? '$ ' : 'may not look into')
+    // Following the advice in the message puts it right, and lets this test delete its own folder.
+    await new Promise((r) => setTimeout(r, 1500))
+    await type('chmod u+rwx h; ls h; echo open-$((1+1))', /x\s[\s\S]*open-2/)
   })
 
   test('printing forever is not kept on disk', async () => {
