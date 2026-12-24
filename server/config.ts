@@ -21,6 +21,7 @@ export const config = {
   maxTerminalsPerRoom: 6,
   maxTerminals: 24,
   idleMinutes: 10,
+  heartbeatMs: Number(env.SPATIALDESK_HEARTBEAT_MS ?? 30_000),
   agent: env.AGENT_PROVIDER !== 'none',
   dev: env.SPATIALDESK_DEV === '1',
 }

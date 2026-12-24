@@ -7,7 +7,7 @@ import { decodePose, encodePose } from '../shared/protocol.ts'
 import { Desk, KEY, until } from './helpers.ts'
 
 const desk = new Desk()
-beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local', CODESPACE_NAME: 'happy-owl', GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev' }))
+beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local', SPATIALDESK_HEARTBEAT_MS: '300', CODESPACE_NAME: 'happy-owl', GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev' }))
 afterAll(() => desk.stop())
 const file = (room: string, name: string) => path.join(desk.data, 'rooms', room, 'workspace', name)
 
@@ -55,6 +55,16 @@ test('a pose reaches the other person well under 50 ms', async () => {
   times.sort((x, y) => x - y)
   console.log(`pose relay: median ${times[50].toFixed(2)} ms, 95th percentile ${times[95].toFixed(2)} ms`)
   expect(times[95]).toBeLessThan(50)
+})
+
+test('someone whose connection dies silently leaves the room, and others stay', async () => {
+  const [a, b] = [await desk.socket('/presence/ghost'), await desk.socket('/presence/ghost')]
+  a.ws.send(JSON.stringify({ t: 'me', name: 'Ghost', color: '#112233' }))
+  await until(() => b.text().includes('Ghost'), 'arrival')
+  ;(a.ws as any)._socket.pause() // still connected, but no longer answering
+  await until(() => b.text().includes('"leave"'), 'departure', 3000)
+  await new Promise((r) => setTimeout(r, 700))
+  expect(b.ws.readyState).toBe(1)
 })
 
 test('pages and files mirror each other, and renaming follows', async () => {

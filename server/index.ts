@@ -50,6 +50,16 @@ const vite = config.dev
 const digest = (s: string) => createHash('sha256').update(s).digest()
 const wss = new WebSocketServer({ noServer: true, maxPayload: 8 << 20, perMessageDeflate: false })
 
+// A laptop that sleeps or loses its network never says goodbye. Without this its pin would stand in the room for good.
+const alive = new WeakSet<object>()
+wss.on('connection', (ws) => { alive.add(ws); ws.on('pong', () => alive.add(ws)) })
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.delete(ws)) ws.terminate()
+    else ws.ping()
+  }
+}, config.heartbeatMs).unref()
+
 /** Another website open in the same browser can also reach localhost, so check who is asking. */
 function originOk(req: IncomingMessage) {
   const origin = req.headers.origin
@@ -66,6 +76,7 @@ http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
   if (!['sync', 'presence', 'term'].includes(kind) || !ROOM_RE.test(name ?? '')) return refuse('404 Not Found')
   wss.handleUpgrade(req, socket, head, (ws) => {
     ws.on('error', () => {})
+    wss.emit('connection', ws, req)
     // Browsers hide the status of a refused upgrade, so accept and say why with a close code.
     if (!timingSafeEqual(digest(url.searchParams.get('key') ?? ''), digest(key))) return ws.close(4003, 'bad key')
     const r = room(name)

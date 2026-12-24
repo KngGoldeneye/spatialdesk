@@ -1,0 +1,159 @@
+#!/bin/bash
+# Installs SpatialDesk as an always-on service on Ubuntu 24.04+ or Debian 12+, with HTTPS.
+# Run it again at any time to update.
+#
+#   curl -fsSL https://raw.githubusercontent.com/KngGoldeneye/spatialdesk/main/deploy/install.sh | sudo bash
+#   ... | sudo bash -s -- desk.example.com     (with your own domain, already pointing at this server)
+set -euo pipefail
+
+REPO=${SPATIALDESK_REPO:-https://github.com/KngGoldeneye/spatialdesk}
+REF=${SPATIALDESK_REF:-main}
+APP=/opt/spatialdesk NODE=/opt/spatialdesk-node DATA=/var/lib/spatialdesk CONF=/etc/spatialdesk.env
+CADDY=/etc/caddy/Caddyfile MARK='# Managed by SpatialDesk'
+
+say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+as_app() { sudo -u spatialdesk -H env PATH="$NODE/bin:$PATH" "$@"; }
+
+install_packages() {
+  say 'Installing system packages'
+  export DEBIAN_FRONTEND=noninteractive
+  # Caddy's package ships a sample site. Remember whether a real one was here before us.
+  if [ -f "$CADDY" ] && ! grep -qF "$MARK" "$CADDY" && ! grep -q 'root \* /usr/share/caddy' "$CADDY"; then
+    die "$CADDY already serves something else on this machine. Use a server of its own for SpatialDesk."
+  fi
+  apt-get update -q
+  apt-get install -yq --no-install-recommends ca-certificates curl git sudo xz-utils python3 make g++ caddy
+  command -v docker >/dev/null || apt-get install -yq --no-install-recommends docker.io docker-buildx
+  systemctl enable --now docker
+}
+
+install_node() {
+  local arch file sums
+  case "$(uname -m)" in x86_64) arch=x64 ;; aarch64) arch=arm64 ;; *) die "Unsupported processor: $(uname -m)" ;; esac
+  sums=$(curl -fsSL https://nodejs.org/dist/latest-v22.x/SHASUMS256.txt)
+  file=$(grep -o "node-v[0-9.]*-linux-$arch.tar.xz" <<<"$sums" | head -1)
+  if [ -x "$NODE/bin/node" ] && [ "node-$("$NODE/bin/node" -v)-linux-$arch.tar.xz" = "$file" ]; then return; fi
+  say "Installing ${file%-linux*}"
+  curl -fsSL "https://nodejs.org/dist/latest-v22.x/$file" -o "$TMP/$file"
+  (cd "$TMP" && grep " $file\$" <<<"$sums" | sha256sum -c --quiet) || die 'The Node.js download is damaged. Try again.'
+  rm -rf "$NODE.new"; mkdir -p "$NODE.new"
+  tar -xJf "$TMP/$file" -C "$NODE.new" --strip-components=1 --no-same-owner
+  rm -rf "$NODE"; mv "$NODE.new" "$NODE"
+}
+
+choose_domain() {
+  if [ -n "$1" ]; then DOMAIN=$1
+  elif [ -f "$CONF" ]; then DOMAIN=$(sed -n 's#^SPATIALDESK_URL=https://##p' "$CONF")
+  else
+    local ip
+    ip=$(curl -4fsS https://api.ipify.org) || die 'Could not find this server'\''s public address. Give a domain name instead.'
+    DOMAIN=${ip//./-}.sslip.io # a free name that always resolves to that address
+  fi
+  [[ $DOMAIN =~ ^[A-Za-z0-9.-]+$ ]] || die "\"$DOMAIN\" is not a domain name. Leave out https:// and any path."
+}
+
+build_app() {
+  say 'Building SpatialDesk'
+  id spatialdesk >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin spatialdesk
+  usermod -aG docker spatialdesk
+  install -d -o spatialdesk -g spatialdesk -m 750 "$DATA"
+  # Build beside the running version, so a failed update leaves it untouched.
+  rm -rf "$APP.new"
+  git clone -q --depth 1 --branch "$REF" "$REPO" "$APP.new"
+  chown -R spatialdesk:spatialdesk "$APP.new"
+  (cd "$APP.new" && as_app npm ci --no-audit --no-fund && as_app npm run build)
+  docker build -t spatialdesk-sandbox "$APP.new/sandbox"
+  chown -R root:root "$APP.new" # the running service cannot rewrite its own code
+}
+
+write_config() {
+  if [ -f "$CONF" ]; then sed -i "s#^SPATIALDESK_URL=.*#SPATIALDESK_URL=https://$DOMAIN#" "$CONF"
+  else
+    install -m 600 /dev/null "$CONF"
+    cat >"$CONF" <<EOF
+# Settings for SpatialDesk. After a change: sudo systemctl restart spatialdesk
+SPATIALDESK_URL=https://$DOMAIN
+SPATIALDESK_DATA=$DATA
+
+# To let the agents think with Claude, fill in the key and remove both # signs.
+#AGENT_PROVIDER=anthropic
+#ANTHROPIC_API_KEY=
+EOF
+  fi
+  cat >/etc/systemd/system/spatialdesk.service <<EOF
+[Unit]
+Description=SpatialDesk
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+User=spatialdesk
+WorkingDirectory=$APP
+EnvironmentFile=$CONF
+Environment=HOST=127.0.0.1 PORT=8787 NODE_ENV=production PATH=$NODE/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=$NODE/bin/node --import tsx server/index.ts
+Restart=always
+RestartSec=3
+KillMode=mixed
+ProtectSystem=strict
+ReadWritePaths=$DATA
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >"$CADDY" <<EOF
+$MARK
+$DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:8787
+}
+EOF
+  cat >/usr/local/bin/spatialdesk-link <<EOF
+#!/bin/sh
+# Prints the invite link. Anyone who has it can use this server's terminals.
+[ "\$(id -u)" = 0 ] || { echo 'Run: sudo spatialdesk-link'; exit 1; }
+echo "\$(sed -n 's/^SPATIALDESK_URL=//p' $CONF)/#room=\${1:-studio}&key=\$(cat $DATA/access-key)"
+EOF
+  chmod 755 /usr/local/bin/spatialdesk-link
+}
+
+start() {
+  say 'Starting'
+  systemctl daemon-reload
+  systemctl stop spatialdesk 2>/dev/null || true
+  rm -rf "$APP.old"
+  [ ! -d "$APP" ] || mv "$APP" "$APP.old"
+  mv "$APP.new" "$APP"
+  systemctl enable --now spatialdesk
+  systemctl enable caddy; systemctl restart caddy
+  if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow 80/tcp; ufw allow 443/tcp; fi
+  for _ in $(seq 30); do
+    if curl -fs -o /dev/null http://127.0.0.1:8787/; then
+      rm -rf "$APP.old"
+      say 'SpatialDesk is running, and will start again by itself after a crash or reboot.'
+      printf '\n  Your invite link. Treat it like a password:\n\n    %s\n\n' "$(spatialdesk-link)"
+      echo '  The first visit can take a minute while the HTTPS certificate arrives.'
+      echo "  If it never loads, open ports 80 and 443 in your provider's firewall."
+      return
+    fi
+    sleep 1
+  done
+  journalctl -u spatialdesk -n 30 --no-pager
+  die "It did not start; the log is above. The previous version, if any, is in $APP.old."
+}
+
+main() {
+  [ "$(id -u)" = 0 ] || die 'Run this with sudo.'
+  command -v apt-get >/dev/null && [ -d /run/systemd/system ] || die 'This needs Ubuntu 24.04+ or Debian 12+.'
+  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+  install_packages
+  choose_domain "${1:-}"
+  install_node
+  build_app
+  write_config
+  start
+}
+main "$@" # last line, so a download cut short runs nothing

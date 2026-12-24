@@ -23,6 +23,29 @@ It counts against your GitHub account's Codespaces allowance and stops when idle
 To give the agents a brain there, add an `ANTHROPIC_API_KEY` [Codespaces secret](https://github.com/settings/codespaces), stop the server with Ctrl+C, and run
 `AGENT_PROVIDER=anthropic npm start`.
 
+## Keep one always on
+
+Rent any small Ubuntu 24.04 or Debian 12 server (2 GB of memory is a sensible start; each busy terminal can use up to 512 MB) that
+serves nothing else. Allow ports 80 and 443 in the provider's firewall, connect to it, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/KngGoldeneye/spatialdesk/main/deploy/install.sh | sudo bash
+```
+
+It sets up HTTPS, starts SpatialDesk on every boot, and prints your invite link. No domain is needed: it uses a free
+[sslip.io](https://sslip.io) name. To use your own, point it at the server first and end the command with `| sudo bash -s -- desk.example.com`.
+
+| To | Run on the server |
+|---|---|
+| See the invite link again | `sudo spatialdesk-link` (add a name for another room) |
+| Update | the install command again |
+| Connect a model or change settings | `sudo nano /etc/spatialdesk.env`, then `sudo systemctl restart spatialdesk` |
+| Cut off everyone who has the link | `sudo rm /var/lib/spatialdesk/access-key`, then `sudo systemctl restart spatialdesk` |
+| Read the log | `sudo journalctl -u spatialdesk -f` |
+| Back up | copy `/var/lib/spatialdesk` |
+
+Read [Security](#security) before sharing the link.
+
 ## Run it on your computer
 
 You need Node 22+, Python 3.10+ and Docker, plus a C++ toolchain on Linux (one dependency, `node-pty`, compiles there).

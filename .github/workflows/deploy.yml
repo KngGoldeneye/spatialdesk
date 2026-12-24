@@ -1,0 +1,53 @@
+# Installs SpatialDesk on a fresh Ubuntu machine with the real installer, then crashes it and updates it.
+name: Always-on install
+on:
+  push:
+    branches: [main]
+    paths: ['deploy/**', '.github/workflows/deploy.yml', 'server/**', 'sandbox/**', 'package-lock.json']
+  pull_request:
+    paths: ['deploy/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SPATIALDESK_REPO: file://${{ github.workspace }}
+      SPATIALDESK_REF: under-test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: |
+          git checkout -B under-test
+          sudo git config --global --add safe.directory '*'
+      - name: Install
+        run: cat deploy/install.sh | sudo -E bash -s -- localhost
+      - name: Use it over HTTPS
+        run: |
+          sleep 3
+          sudo cp /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/ca.crt"
+          sudo chmod 644 "$RUNNER_TEMP/ca.crt"
+          echo "NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/ca.crt" >> "$GITHUB_ENV"
+          curl -fsS --cacert "$RUNNER_TEMP/ca.crt" https://localhost/ | grep -q '<title>SpatialDesk'
+          NODE_EXTRA_CA_CERTS=$RUNNER_TEMP/ca.crt node deploy/check.mjs "$(sudo spatialdesk-link ci)" kept-through-it-all write
+      - name: The key and settings are private, and only HTTPS is open to the world
+        run: |
+          [ "$(sudo stat -c %a /etc/spatialdesk.env)" = 600 ]
+          ! cat /var/lib/spatialdesk/access-key
+          sudo ss -ltnH 'sport = :8787' | grep -q '127.0.0.1:8787'
+      - name: Crash it
+        run: |
+          sudo systemctl kill -s KILL spatialdesk
+          sleep 8
+          node deploy/check.mjs "$(sudo spatialdesk-link ci)" kept-through-it-all
+      - name: Update it, keeping the domain and the rooms
+        run: |
+          cat deploy/install.sh | sudo -E bash
+          sleep 3
+          node deploy/check.mjs "$(sudo spatialdesk-link ci)" kept-through-it-all
+      - if: failure()
+        run: sudo journalctl -u spatialdesk -u caddy -n 80 --no-pager
