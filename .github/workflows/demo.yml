@@ -1,0 +1,38 @@
+# Builds the server-free demo and publishes it to the gh-pages branch, which GitHub Pages serves.
+name: Publish demo
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: demo
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # The demo has no server, so skip compiling the server's terminal library.
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run demo
+      - name: Publish to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth 1 origin gh-pages
+          git worktree add -B gh-pages ../pages origin/gh-pages
+          cd ../pages
+          git rm -rq .
+          cp -r "$GITHUB_WORKSPACE/site/." .
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then echo "The demo has not changed."; exit 0; fi
+          git commit -m "Publish the demo from ${GITHUB_SHA::7}"
+          git push origin gh-pages

@@ -83,7 +83,7 @@ Browser (client/)                                Server (server/, Node)
 
 `npm run dev` reloads as you edit. `npm test` runs the server, sandbox and agent tests (sandbox tests need `npm run sandbox` once).
 `npm run e2e` drives two real browsers; see the top of `test/e2e.mjs`.
-`npm run demo` builds the server-free demo into `site/`, which is published from the `gh-pages` branch.
+`npm run demo` builds the server-free demo into `site/`. Every push to `main` publishes it (`.github/workflows/demo.yml`).
 
 ## Known limits
 
@@ -91,3 +91,7 @@ Browser (client/)                                Server (server/, Node)
 - Voice connects everyone to everyone, which suits about six people, and has no TURN relay for strict networks.
 - Agents cannot see whiteboard drawings.
 - No VR: headsets cannot show live HTML inside a WebGL scene.
+
+## License
+
+[MIT](LICENSE)
