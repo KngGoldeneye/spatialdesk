@@ -20,7 +20,7 @@ const pass = (what) => console.log(`ok ${++step}  ${what}`)
 async function enter(name) {
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 }, deviceScaleFactor: 1, permissions: ['microphone'] })
   const page = await ctx.newPage()
-  page.setDefaultTimeout(12_000)
+  page.setDefaultTimeout(30_000) // without a GPU this can run at one or two frames a second
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`))
   await page.goto(`http://127.0.0.1:${PORT}/?debug#room=demo&key=k`)
@@ -37,14 +37,19 @@ const onScreen = (p, id, part) => p.evaluate(([id, part]) => {
   v.project(desk.stage.camera)
   return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]
 }, [id, part])
-const settle = (p) => p.waitForFunction(() => { const c = desk.stage.camera.position, s = `${c.x.toFixed(3)},${c.y.toFixed(3)},${c.z.toFixed(3)}`; const same = window.__at === s; window.__at = s; return same }, null, { polling: 250 })
+/** Waits until the camera has held still for three drawn frames, however slowly they come. */
+const settle = (p) => p.evaluate(() => { window.__still = 0; window.__at = '' }).then(() => p.waitForFunction(() => {
+  const c = desk.stage.camera.position, s = `${c.x.toFixed(3)},${c.y.toFixed(3)},${c.z.toFixed(3)}`
+  window.__still = window.__at === s ? window.__still + 1 : 0; window.__at = s
+  return window.__still >= 3
+}, null, { polling: 'raf' }))
 
 try {
   const ada = await enter('Ada')
   const lin = await enter('Lin')
   const [doc, term, agent, board] = await Promise.all(['document', 'terminal', 'agent', 'whiteboard'].map((t) => idOf(ada, t)))
 
-  await lin.keyboard.down('d'); await lin.waitForTimeout(500); await lin.keyboard.up('d')
+  await lin.keyboard.down('d'); await lin.waitForFunction(() => desk.stage.camera.position.x > 0.8); await lin.keyboard.up('d')
   const x = await lin.evaluate(() => desk.stage.camera.position.x)
   await ada.waitForFunction((x) => { const p = [...desk.pins.values()][0]; return p && p.name === 'Lin' && p.group.position.x > 0.3 }, x)
   pass('Ada sees Lin walk')
@@ -60,8 +65,10 @@ try {
   pass('Ada drags the page onto Owl, and Lin sees Owl holding it')
 
   await ada.evaluate((id) => desk.controls.goTo(id), agent); await settle(ada)
+  // Owl's visit can be shorter than a frame here, so note it as it happens rather than looking for it.
+  await lin.evaluate((a) => { window.visits = []; const w = desk.windows.get(a); w.observe(() => window.visits.push(w.get('at'))) }, agent)
   await ada.fill('.agent textarea', 'Fix this'); await ada.keyboard.press('Enter')
-  await lin.waitForFunction((t) => [...desk.windows.values()].some((w) => w.get('at') === t), term)
+  await lin.waitForFunction((t) => window.visits.includes(t), term)
   await lin.evaluate(() => { desk.controls.pos.set(0.3, 1.6, 2.6) }); await lin.waitForTimeout(600)
   await lin.screenshot({ path: shots + '/2-owl-working.png' })
   await ada.waitForFunction((d) => desk.windows.get(d).get('text').toString().includes('len(values)'), doc)
