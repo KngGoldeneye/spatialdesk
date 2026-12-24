@@ -11,6 +11,7 @@
     "dev": "SPATIALDESK_DEV=1 tsx watch --exclude 'data/**' server/index.ts",
     "serve": "tsx server/index.ts",
     "build": "vite build",
+    "demo": "vite build --mode demo --base ./ --outDir ../site",
     "sandbox": "docker build -t spatialdesk-sandbox sandbox",
     "typecheck": "tsc --noEmit",
     "test": "vitest run && python3 -m unittest discover -s agent -p 'test_*.py'",

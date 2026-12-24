@@ -112,6 +112,8 @@ body.dragging .face { pointer-events: none !important; }
 .card h2 { font-size: 26px; margin-bottom: 14px; }
 .door { position: fixed; left: clamp(12px, 7vw, 110px); top: 50%; translate: 0 -50%; width: min(370px, calc(100vw - 24px)); display: grid; gap: 16px; }
 .door p { margin: 0; }
+.door .note { background: #fbe9b4; border-radius: 5px; padding: 9px 12px; }
+.code { color: inherit; font-weight: 600; padding: 4px 10px; }
 .door label:not(.swatch) { display: grid; gap: 4px; font-weight: 600; }
 .door input[name=name] { border: 1px solid #93a69c; border-radius: 5px; padding: 9px 11px; background: #fff; font-weight: 400; }
 .door fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; }

@@ -4,6 +4,11 @@ A shared 3D workspace. You are the size of a pushpin, walking around on a cuttin
 documents, whiteboards and web pages float in front of you, and they are all live. The agents are
 binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
 
+![The room, just after an agent fixed a script](docs/room.png)
+
+**[Walk around the demo](https://knggoldeneye.github.io/spatialdesk/)**. It runs without a server, so terminals, agents and
+other people are switched off there. Run it yourself to get those.
+
 ## Run it
 
 You need Node 22+, Python 3.10+ and Docker, plus a C++ toolchain on Linux (one dependency, `node-pty`, compiles there).
@@ -78,6 +83,7 @@ Browser (client/)                                Server (server/, Node)
 
 `npm run dev` reloads as you edit. `npm test` runs the server, sandbox and agent tests (sandbox tests need `npm run sandbox` once).
 `npm run e2e` drives two real browsers; see the top of `test/e2e.mjs`.
+`npm run demo` builds the server-free demo into `site/`, which is published from the `gh-pages` branch.
 
 ## Known limits
 

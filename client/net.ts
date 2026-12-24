@@ -3,7 +3,9 @@ import * as Y from 'yjs'
 import { decodePose, encodePose, type ClientMsg, type Peer, type Pose, type ServerMsg } from '../shared/protocol.ts'
 
 const args = new URLSearchParams(location.hash.slice(1))
-export const roomName = (args.get('room') ?? 'studio').toLowerCase()
+/** The version on GitHub Pages: one person, no server. Anything that needs a server says so. */
+export const DEMO = import.meta.env.MODE === 'demo'
+export const roomName = DEMO ? 'demo' : (args.get('room') ?? 'studio').toLowerCase()
 const key = args.get('key') ?? ''
 const wsBase = location.origin.replace(/^http/, 'ws')
 export const invite = () => `${location.origin}/#room=${roomName}&key=${key}`
@@ -31,6 +33,7 @@ export class Presence {
     private on: Handlers & { pose: (id: number, p: Pose) => void; status: (s: 'open' | 'lost' | 'refused') => void },
     private me: () => Omit<Peer, 'id'> | null,
   ) {
+    if (DEMO) return
     this.connect()
     setInterval(() => this.send({ t: 'ping', at: performance.now() }), 2000)
   }

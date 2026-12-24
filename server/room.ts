@@ -7,6 +7,7 @@ import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { WebSocket } from 'ws'
 import { POSE_DOWN, POSE_UP, windowY, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
+import { STARTER } from '../shared/starter.ts'
 import { config } from './config.ts'
 import { FileMirror } from './files.ts'
 import { Terminal } from './terminals.ts'
@@ -15,18 +16,6 @@ import * as agents from './agents.ts'
 const SYNC = 0, AWARENESS = 1
 export type Win = Y.Map<any>
 
-const STARTER_SCRIPT = `# This script has a bug. Drag this page by its handle and drop it on
-# Owl, the clip next to the terminal. Then ask Owl to fix it.
-
-readings = [18.2, 19.1, 21.4, 20.8]
-
-
-def average(values):
-    return sum(values) / len(valus)
-
-
-print(f"Average temperature: {average(readings):.1f}")
-`
 const CLIP_NAMES = ['Owl', 'Gem', 'Regal', 'Banjo', 'Eureka', 'Ideal', 'Niagara', 'Rinklip']
 
 interface Conn { ws: WebSocket; peer: Peer; joined: boolean; lastPose: Buffer | null }
@@ -75,10 +64,7 @@ export class Room {
 
   private seed() {
     this.doc.transact(() => {
-      this.addWindow('document', { x: -2.55, z: -1.7, ry: 0.5, title: 'average.py', text: STARTER_SCRIPT })
-      this.addWindow('terminal', { x: 0, z: -2.6, ry: 0, title: 'Terminal' })
-      this.addWindow('agent', { x: 2.0, z: -2.2, ry: -0.35 })
-      this.addWindow('whiteboard', { x: 4.3, z: 0.1, ry: -1.1, title: 'Whiteboard' })
+      for (const { at, ...w } of STARTER) this.addWindow(w.type, { ...at, title: w.title, text: w.text })
     })
   }
 

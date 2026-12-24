@@ -3,12 +3,14 @@ import '@fontsource/barlow-semi-condensed/600.css'
 import '@fontsource/red-hat-mono/400.css'
 import '@fontsource/red-hat-mono/700.css'
 import './style.css'
+import { STARTER } from '../shared/starter.ts'
 import { WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
 import { Sound, Voice } from './audio.ts'
 import { Pin } from './characters.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
-import { awareness, invite, Presence, provider, roomName, windows } from './net.ts'
+import * as Y from 'yjs'
+import { awareness, DEMO, doc, invite, Presence, provider, roomName, windows } from './net.ts'
 import { Stage } from './scene.ts'
 import { Room } from './windows.ts'
 
@@ -51,6 +53,20 @@ const net: Presence = new Presence({
 }, () => me && { ...me, voice: !!voice?.on })
 room.ask = (win, text) => net.send({ t: 'ask', win, text })
 room.stop = (win) => net.send({ t: 'stop', win })
+
+if (DEMO) {
+  setBrain('demo')
+  for (const { type, at, title, text } of STARTER) {
+    const w = windows.get(room.spawn(type, at))!
+    if (title) w.set('title', title)
+    if (text) (w.get('text') as Y.Text).insert(0, text)
+  }
+  room.ask = (win, text) => doc.transact(() => {
+    const note = (role: string, by: string, body: string) => new Y.Map<any>([['role', role], ['by', by], ['text', new Y.Text(body)]])
+    windows.get(win)!.get('messages').push([note('user', me?.name ?? '', text),
+      note('agent', '', 'I can hold your pages here, but I cannot work on them: this demo has no server. Run SpatialDesk yourself and I will read, write and run them for you.')])
+  })
+}
 
 const controls = new Controls(stage, root, room, () => drawMode())
 
@@ -109,14 +125,14 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
 
 hud.append(
   h('div', { class: 'top' }, h('strong', {}, roomName), list, back),
-  h('div', { class: 'top right' }, ping, soundButton, micButton,
-    h('button', { type: 'button', onclick: async () => {
+  h('div', { class: 'top right' }, ping, soundButton, DEMO ? null : micButton,
+    DEMO ? h('a', { class: 'code', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(invite()); toast('Invite link copied. Anyone who has it can use the terminals in this room.') } catch { prompt('Copy this link', invite()) }
     } }, 'Invite'),
     h('button', { type: 'button', onclick: () => help.showModal() }, 'Help')),
   h('nav', { class: 'ruler', 'aria-label': 'Add to the room' },
     ...WINDOW_TYPES.map((type) => h('button', { type: 'button', class: 'tool', onclick: () => {
-      if (!provider.synced) return toast('Still connecting. Try again in a moment.')
+      if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
       controls.leave()
       controls.goTo(room.spawn(type, controls.spot()))
     } }, icon(type), h('span', {}, NAMES[type]))), h('hr'), aboveButton),
@@ -133,9 +149,10 @@ const nameField = h('input', { name: 'name', maxlength: '24', autocomplete: 'nic
 const door = h('form', { class: 'card door' },
   h('h1', {}, 'SpatialDesk'),
   h('p', {}, 'A desk big enough to walk around on, with working terminals, shared pages, and clips that do errands.'),
+  DEMO && h('p', { class: 'note' }, 'This is a solo demo. Walk, write, draw and move things. Terminals, agents and other people need the server, and nothing here is saved.'),
   h('label', {}, 'Your name', nameField),
   h('fieldset', {}, h('legend', {}, 'Your pin'), ...names.map(([n, c]) => h('label', { class: 'swatch', style: `--ink:${c}`, title: n }, h('input', { type: 'radio', name: 'color', value: c, checked: c === start, 'aria-label': n })))),
-  h('button', { class: 'primary' }, `Walk into ${roomName}`))
+  h('button', { class: 'primary' }, DEMO ? 'Walk in' : `Walk into ${roomName}`))
 door.addEventListener('submit', (e) => {
   e.preventDefault()
   const data = new FormData(door)

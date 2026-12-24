@@ -1,8 +1,8 @@
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { TERM_COLS, TERM_ROWS } from '../../shared/protocol.ts'
-import { h } from '../dom.ts'
-import { openTerminal } from '../net.ts'
+import { h, toast } from '../dom.ts'
+import { DEMO, openTerminal } from '../net.ts'
 import type { Panel, PanelContext } from '../windows.ts'
 
 export function terminalPanel({ id }: PanelContext): Panel {
@@ -23,13 +23,20 @@ export function terminalPanel({ id }: PanelContext): Panel {
 
   let ws: WebSocket, timer = 0, gone = false
   const connect = () => {
+    if (DEMO) {
+      term.options.cursorBlink = false
+      term.write('\x1b[?25l\x1b[1;33mThis demo has no server, so there is no shell here.\x1b[0m\r\n\r\nRun SpatialDesk yourself and this window becomes a real\r\nLinux shell in its own Docker container.\r\n\r\ngithub.com/KngGoldeneye/spatialdesk')
+      return
+    }
     ws = openTerminal(id)
     ws.onopen = () => term.reset()
     ws.onmessage = (e) => term.write(e.data)
     ws.onclose = (e) => { if (!gone && e.code < 4000) timer = window.setTimeout(connect, 1500) }
   }
-  const send = (s: string) => { if (ws.readyState !== 1) return false; ws.send(s); return true }
-  term.onData(send)
+  const send = (s: string) => {
+    if (DEMO) { toast('Running things needs the server. This demo does not have one.'); return true }
+    if (ws.readyState !== 1) return false; ws.send(s); return true }
+  if (!DEMO) term.onData(send)
   // Measure the font only once it has loaded, or every column is the wrong width.
   void document.fonts.load('14px "Red Hat Mono"').finally(() => { if (!gone) { term.open(body); connect() } })
   return { body, focus: () => term.focus(), type: (s) => send(s), dispose: () => { gone = true; clearTimeout(timer); ws?.close(); term.dispose() } }
