@@ -10,6 +10,31 @@ on:
 permissions:
   contents: read
 jobs:
+  packages:
+    name: Packages on ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['ubuntu:24.04', 'ubuntu:26.04', 'debian:12', 'debian:13']
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install everything that comes before the build
+        run: |
+          docker run --rm -v "$PWD/deploy:/deploy:ro" ${{ matrix.system }} bash -euc '
+            sed "\$d" /deploy/install.sh > /tmp/steps.sh   # every step, without running main
+            . /tmp/steps.sh
+            systemctl() { :; }                             # containers have no systemd
+            TMP=$(mktemp -d)
+            install_packages
+            choose_domain ""; [[ $DOMAIN =~ ^[0-9]+-[0-9]+-[0-9]+-[0-9]+\.sslip\.io$ ]]
+            install_node
+            docker --version; caddy version; "$NODE/bin/node" --version; g++ --version | head -1
+            printf "x.example {\n\tencode gzip\n\treverse_proxy 127.0.0.1:8787\n}\n" > /tmp/Caddyfile
+            caddy validate --config /tmp/Caddyfile --adapter caddyfile
+          '
+
   install:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

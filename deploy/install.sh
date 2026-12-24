@@ -24,7 +24,12 @@ install_packages() {
   fi
   apt-get update -q
   apt-get install -yq --no-install-recommends ca-certificates curl git sudo xz-utils python3 make g++ caddy
-  command -v docker >/dev/null || apt-get install -yq --no-install-recommends docker.io docker-buildx
+  if ! command -v docker >/dev/null; then
+    # Newer releases split the command line tool and the builder into packages of their own.
+    local wanted=(docker.io) p
+    for p in docker-cli docker-buildx; do if apt-cache show "$p" >/dev/null 2>&1; then wanted+=("$p"); fi; done
+    apt-get install -yq --no-install-recommends "${wanted[@]}"
+  fi
   systemctl enable --now docker
 }
 
