@@ -83,7 +83,8 @@ Browser (client/)                                Server (server/, Node)
 
 `npm run dev` reloads as you edit. `npm test` runs the server, sandbox and agent tests (sandbox tests need `npm run sandbox` once).
 `npm run e2e` drives two real browsers; see the top of `test/e2e.mjs`.
-`npm run demo` builds the server-free demo into `site/`. Every push to `main` publishes it (`.github/workflows/demo.yml`).
+`npm run demo` builds the server-free demo into `site/`. 
+GitHub runs all the tests on every push to `main` and every pull request. If they pass on `main`, it publishes the demo (`.github/workflows/ci.yml`).
 
 ## Known limits
 

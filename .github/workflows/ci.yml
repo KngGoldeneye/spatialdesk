@@ -1,0 +1,82 @@
+# Runs every test. On main, a pass then builds the server-free demo and publishes it to the
+# gh-pages branch, which GitHub Pages serves.
+name: Test and publish
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Server, sandbox and agent tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      # Without this image the sandbox tests skip themselves, so build it first.
+      - run: npm run sandbox
+      - run: npm test
+
+  browser:
+    name: Two browsers, end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run sandbox
+      - run: npm run build
+      - run: npm install --no-save playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screenshots
+          path: test/shots
+
+  publish:
+    name: Publish demo
+    needs: [test, browser]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: demo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      # The demo has no server, so skip compiling the server's terminal library.
+      - run: npm ci --ignore-scripts
+      - run: npm run demo
+      - name: Publish to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --depth 1 origin gh-pages
+          git worktree add -B gh-pages ../pages origin/gh-pages
+          cd ../pages
+          git rm -rq .
+          cp -r "$GITHUB_WORKSPACE/site/." .
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then echo "The demo has not changed."; exit 0; fi
+          git commit -m "Publish the demo from ${GITHUB_SHA::7}"
+          git push origin gh-pages
