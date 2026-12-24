@@ -5,6 +5,7 @@
   // Terminals are Docker containers, so the codespace needs a Docker of its own.
   "features": { "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false } },
   "onCreateCommand": "npm ci",
+  "postStartCommand": "sh .devcontainer/wait-for-docker.sh",
   "postAttachCommand": "npm start",
   "forwardPorts": [8787],
   // The link needs its key, so point people at the terminal instead of opening the bare port.
