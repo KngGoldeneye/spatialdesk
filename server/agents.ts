@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import * as Y from 'yjs'
 import { config } from './config.ts'
+import { FACE, WHITEBOARD_HEADER, WHITEBOARD_INKS } from '../shared/protocol.ts'
 import { applyDiff } from './files.ts'
 import type { Room } from './room.ts'
 
@@ -111,6 +112,7 @@ function describe(room: Room, agentId: string) {
 
 // ---- tools ---------------------------------------------------------------------------------------
 
+const BOARD = [FACE.whiteboard[0], FACE.whiteboard[1] - WHITEBOARD_HEADER]
 type Args = Record<string, any>
 const str = (a: Args, k: string) => {
   if (typeof a[k] !== 'string') throw new Error(`"${k}" is required and must be a string`)
@@ -226,6 +228,43 @@ const tools: Record<string, (job: Job, a: Args) => Promise<unknown> | unknown> =
     const [id] = resolve(job, str(a, 'terminal'), 'terminal')
     goTo(job, id, 'reading')
     return clip(job.room.terminal(id)?.text(200) ?? '')
+  },
+
+  read_whiteboard(job, a) {
+    const [id, w] = resolve(job, str(a, 'whiteboard'), 'whiteboard')
+    goTo(job, id, 'reading')
+    const strokes = (w.get('strokes') as Y.Array<Y.Map<any>>).toArray()
+      .map((s) => ({ color: s.get('color'), points: (s.get('points') as Y.Array<number>).toArray().map(Math.round) }))
+    return { width: BOARD[0], height: BOARD[1], strokes: clip(JSON.stringify(strokes), 30_000) }
+  },
+
+  async draw(job, a) {
+    const [id, w] = resolve(job, str(a, 'whiteboard'), 'whiteboard')
+    if (!Array.isArray(a.strokes) || !a.strokes.length) throw new Error('"strokes" must be a list with at least one stroke')
+    if (a.strokes.length > 150) throw new Error('Draw at most 150 strokes at a time.')
+    // Check everything first, so a mistake never leaves half a drawing.
+    const plan = a.strokes.map((s: any, i: number) => {
+      const p = s?.points
+      if (!Array.isArray(p) || p.length < 2 || p.length % 2 || p.length > 800 || !p.every(Number.isFinite)) {
+        throw new Error(`Stroke ${i + 1}: "points" must be a flat list x1, y1, x2, y2, ... of at most 400 points`)
+      }
+      const color = WHITEBOARD_INKS[(s.color ?? 'Black') as keyof typeof WHITEBOARD_INKS]
+      if (!color) throw new Error(`Stroke ${i + 1}: "color" must be one of ${Object.keys(WHITEBOARD_INKS).join(', ')}`)
+      return { color, points: p.map((n: number, k: number) => Math.min(Math.max(n, 0), BOARD[k % 2])) }
+    })
+    goTo(job, id, 'drawing')
+    await sleep(500)
+    const strokes: Y.Array<Y.Map<any>> = w.get('strokes')
+    const pause = Math.min(60, 6000 / plan.length)
+    for (const s of plan) {
+      if (job.stopped || !job.room.windows.has(id)) throw new Error('The drawing was interrupted.')
+      const m = new Y.Map<any>()
+      m.set('color', s.color)
+      m.set('points', Y.Array.from(s.points))
+      strokes.push([m])
+      await sleep(pause)
+    }
+    return `Drew ${plan.length} strokes.`
   },
 
   /** Everything with words in it, for the Python side to index and search. */

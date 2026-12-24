@@ -44,6 +44,7 @@ def _tool(name, description, required=(), /, **props):
 
 
 _S = {"type": "string"}
+_BOARD = {"type": "string", "description": "Whiteboard id"}
 _DOC = {"type": "string", "description": "Document id or file name"}
 TOOLS = [
     _tool("list_room", "List every window in the room, and which ones were handed to you."),
@@ -59,6 +60,12 @@ TOOLS = [
           ["command"], command=_S, terminal={"type": "string", "description": "Terminal id. Leave out to use the one handed to you, or the nearest."},
           timeout_seconds={"type": "integer", "description": "Default 60, at most 300"}),
     _tool("read_terminal", "Read what a terminal shows, including recent scrollback.", ["terminal"], terminal=_S),
+    _tool("read_whiteboard", "Get the strokes on a whiteboard as coordinates.", ["whiteboard"], whiteboard=_BOARD),
+    _tool("draw", "Draw on a whiteboard, adding to what is there. The board is 960 wide and 556 high, with 0,0 at the top left. "
+          "Each stroke is one pen line, smoothed into a curve, so give curves and circles many points and repeat the first point to close a shape.",
+          ["whiteboard", "strokes"], whiteboard=_BOARD, strokes={"type": "array", "items": {"type": "object", "required": ["points"], "properties": {
+              "color": {"type": "string", "enum": ["Black", "Red", "Blue", "Green"]},
+              "points": {"type": "array", "items": {"type": "number"}, "description": "x1, y1, x2, y2, ..."}}}}),
     _tool("search_room", "Search all documents and terminals by meaning. Use it when you do not know where something is.",
           ["query"], query=_S),
 ]
@@ -74,6 +81,8 @@ def label(name, args):
         "write_document": f"Rewrote {doc}",
         "create_document": f"Created {a.get('name', 'a document')}",
         "run_command": f"$ {a.get('command', '')}",
+        "read_whiteboard": f"Looked at {a.get('whiteboard', '')}",
+        "draw": f"Drew on {a.get('whiteboard', '')}",
         "read_terminal": "Read the terminal",
         "search_room": f"Searched for “{a.get('query', '')}”",
     }.get(name, name)

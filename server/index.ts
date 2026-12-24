@@ -87,7 +87,7 @@ http.on('error', (e: any) => {
 http.listen(config.port, config.host, () => {
   const loop = ['0.0.0.0', '::'].includes(config.host) ? 'localhost' : config.host
   const stopWorker = agents.startWorker(`http://${loop}:${config.port}`, (brain) => { for (const r of rooms.values()) r.tell({ t: 'brain', brain }) })
-  console.log(`\n  SpatialDesk is ready. Open this link, or share it to invite someone:\n\n    http://${loop}:${config.port}/#room=studio&key=${key}\n`)
+  console.log(`\n  SpatialDesk is ready. Open this link, or share it to invite someone:\n\n    ${config.publicUrl || `http://${loop}:${config.port}`}/#room=studio&key=${key}\n`)
   if (config.sandbox === 'local') console.warn('  Warning: SPATIALDESK_SANDBOX=local. Anyone with the link, and every agent, gets a shell on this machine as you.\n')
   else ensureImage(() => console.log('  Building the terminal sandbox image (first run only).')).catch((e) => console.warn('  ' + e.message + '\n'))
 

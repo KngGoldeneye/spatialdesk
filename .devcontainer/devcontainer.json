@@ -1,0 +1,15 @@
+// Runs the whole of SpatialDesk, terminals included, in GitHub Codespaces.
+{
+  "name": "SpatialDesk",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  // Terminals are Docker containers, so the codespace needs a Docker of its own.
+  "features": { "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false } },
+  "onCreateCommand": "npm ci",
+  "postAttachCommand": "npm start",
+  "forwardPorts": [8787],
+  // The link needs its key, so point people at the terminal instead of opening the bare port.
+  "portsAttributes": { "8787": { "label": "SpatialDesk", "onAutoForward": "silent" } },
+  "secrets": {
+    "ANTHROPIC_API_KEY": { "description": "Optional. Lets the agents think with Claude. Billed to your Anthropic account." }
+  }
+}

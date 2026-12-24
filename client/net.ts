@@ -4,6 +4,7 @@ import { decodePose, encodePose, type ClientMsg, type Peer, type Pose, type Serv
 
 const args = new URLSearchParams(location.hash.slice(1))
 /** The version on GitHub Pages: one person, no server. Anything that needs a server says so. */
+export const CODESPACE = 'https://codespaces.new/KngGoldeneye/spatialdesk'
 export const DEMO = import.meta.env.MODE === 'demo'
 export const roomName = DEMO ? 'demo' : (args.get('room') ?? 'studio').toLowerCase()
 const key = args.get('key') ?? ''

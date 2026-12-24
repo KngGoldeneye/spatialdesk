@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 const env = process.env
+/** Where people reach the server, if not at HOST:PORT. Codespaces gives each port its own address. */
+const publicUrl = (env.SPATIALDESK_URL || (env.CODESPACE_NAME && env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+  ? `https://${env.CODESPACE_NAME}-${env.PORT ?? 8787}.${env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}` : '')).replace(/\/+$/, '')
 export const config = {
   host: env.HOST ?? '127.0.0.1',
   port: Number(env.PORT ?? 8787),
@@ -12,7 +15,9 @@ export const config = {
   image: env.SPATIALDESK_IMAGE ?? 'spatialdesk-sandbox',
   /** Docker network for terminals. 'none' means no network at all. */
   network: env.SPATIALDESK_NETWORK ?? 'none',
-  allowedOrigins: (env.ALLOWED_ORIGINS ?? '').split(',').filter(Boolean),
+  publicUrl,
+  // A proxy in front may rewrite the Host header, so the public address is allowed by name.
+  allowedOrigins: [...(env.ALLOWED_ORIGINS ?? '').split(','), publicUrl && new URL(publicUrl).origin].filter(Boolean),
   maxTerminalsPerRoom: 6,
   maxTerminals: 24,
   idleMinutes: 10,

@@ -1,0 +1,17 @@
+# Checks that the codespace still builds and can run sandboxed terminals.
+name: Codespace
+on:
+  push:
+    branches: [main]
+    paths: ['.devcontainer/**', '.github/workflows/codespace.yml', 'sandbox/**', 'package-lock.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: npx --yes @devcontainers/cli up --workspace-folder . --skip-post-attach
+      - run: npx --yes @devcontainers/cli exec --workspace-folder . bash -c "npm run sandbox && npm run build && npm test"

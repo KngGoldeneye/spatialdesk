@@ -7,7 +7,7 @@ import { decodePose, encodePose } from '../shared/protocol.ts'
 import { Desk, KEY, until } from './helpers.ts'
 
 const desk = new Desk()
-beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local' }))
+beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local', CODESPACE_NAME: 'happy-owl', GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev' }))
 afterAll(() => desk.stop())
 const file = (room: string, name: string) => path.join(desk.data, 'rooms', room, 'workspace', name)
 
@@ -22,6 +22,11 @@ test('the door is locked: wrong key, other websites and bad room names are turne
     expect(await closeCode(`${desk.ws}/${kind}/test?key=nope`)).toBe(4003)
     expect(await closeCode(`${desk.ws}/${kind}/test?key=${KEY}`, { origin: 'https://evil.example' })).toBe(403)
   }
+  // Codespaces rewrites Host, so its public address must be let in by name, and only that one.
+  const origin = `https://happy-owl-${desk.port}.app.github.dev`
+  expect(desk.log).toContain(`${origin}/#room=studio`)
+  expect(await closeCode(`${desk.ws}/sync/test?key=nope`, { origin })).toBe(4003)
+  expect(await closeCode(`${desk.ws}/sync/test?key=nope`, { origin: origin.replace('happy', 'evil') })).toBe(403)
   expect(await closeCode(`${desk.ws}/sync/..%2f..?key=${KEY}`)).toBe(404)
   expect((await fetch(`http://127.0.0.1:${desk.port}/agent/next`, { method: 'POST' })).status).toBe(403)
   expect((await fetch(`http://127.0.0.1:${desk.port}/..%2f..%2fpackage.json`)).status).toBe(404)

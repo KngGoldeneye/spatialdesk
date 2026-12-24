@@ -1,11 +1,8 @@
 import * as Y from 'yjs'
-import { FACE } from '../../shared/protocol.ts'
+import { FACE, WHITEBOARD_HEADER as HEADER, WHITEBOARD_INKS as INKS } from '../../shared/protocol.ts'
 import { h } from '../dom.ts'
 import { doc } from '../net.ts'
 import type { Panel, PanelContext } from '../windows.ts'
-
-const INKS = { Black: '#26302e', Red: '#d8432f', Blue: '#2f55a4', Green: '#25805f' }
-const HEADER = 44
 
 /** Strokes are shared lists of points, so several people can draw at once and nothing is lost. */
 export function whiteboardPanel({ win }: PanelContext): Panel {

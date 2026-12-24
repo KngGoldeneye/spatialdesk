@@ -12,6 +12,8 @@ export const FACE: Record<WindowType, [number, number]> = {
   browser: [1024, 680],
   agent: [440, 600],
 }
+export const WHITEBOARD_HEADER = 44
+export const WHITEBOARD_INKS = { Black: '#26302e', Red: '#d8432f', Blue: '#2f55a4', Green: '#25805f' }
 export const TERM_COLS = 96
 export const TERM_ROWS = 27
 

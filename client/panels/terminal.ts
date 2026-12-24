@@ -25,7 +25,7 @@ export function terminalPanel({ id }: PanelContext): Panel {
   const connect = () => {
     if (DEMO) {
       term.options.cursorBlink = false
-      term.write('\x1b[?25l\x1b[1;33mThis demo has no server, so there is no shell here.\x1b[0m\r\n\r\nRun SpatialDesk yourself and this window becomes a real\r\nLinux shell in its own Docker container.\r\n\r\ngithub.com/KngGoldeneye/spatialdesk')
+      term.write('\x1b[?25l\x1b[1;33mThis demo has no server, so there is no shell here.\x1b[0m\r\n\r\nChoose Start a server and this window becomes a real\r\nLinux shell in its own Docker container.\r\n\r\ngithub.com/KngGoldeneye/spatialdesk')
       return
     }
     ws = openTerminal(id)

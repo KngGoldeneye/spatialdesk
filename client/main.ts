@@ -10,7 +10,7 @@ import { Pin } from './characters.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
 import * as Y from 'yjs'
-import { awareness, DEMO, doc, invite, Presence, provider, roomName, windows } from './net.ts'
+import { awareness, CODESPACE, DEMO, doc, invite, Presence, provider, roomName, windows } from './net.ts'
 import { Stage } from './scene.ts'
 import { Room } from './windows.ts'
 
@@ -64,7 +64,7 @@ if (DEMO) {
   room.ask = (win, text) => doc.transact(() => {
     const note = (role: string, by: string, body: string) => new Y.Map<any>([['role', role], ['by', by], ['text', new Y.Text(body)]])
     windows.get(win)!.get('messages').push([note('user', me?.name ?? '', text),
-      note('agent', '', 'I can hold your pages here, but I cannot work on them: this demo has no server. Run SpatialDesk yourself and I will read, write and run them for you.')])
+      note('agent', '', 'I can hold your pages here, but I cannot work on them: this demo has no server. Choose Start a server at the top right to get one of your own. Give it a language model too, and I can read, write, run and draw for you.')])
   })
 }
 
@@ -126,6 +126,7 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
 hud.append(
   h('div', { class: 'top' }, h('strong', {}, roomName), list, back),
   h('div', { class: 'top right' }, ping, soundButton, DEMO ? null : micButton,
+    DEMO && h('a', { class: 'code', href: CODESPACE, target: '_blank', rel: 'noopener' }, 'Start a server'),
     DEMO ? h('a', { class: 'code', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(invite()); toast('Invite link copied. Anyone who has it can use the terminals in this room.') } catch { prompt('Copy this link', invite()) }
     } }, 'Invite'),
@@ -149,7 +150,8 @@ const nameField = h('input', { name: 'name', maxlength: '24', autocomplete: 'nic
 const door = h('form', { class: 'card door' },
   h('h1', {}, 'SpatialDesk'),
   h('p', {}, 'A desk big enough to walk around on, with working terminals, shared pages, and clips that do errands.'),
-  DEMO && h('p', { class: 'note' }, 'This is a solo demo. Walk, write, draw and move things. Terminals, agents and other people need the server, and nothing here is saved.'),
+  DEMO && h('p', { class: 'note' }, 'This is a solo demo. Walk, write, draw and move things. Terminals, agents and other people need the server, and nothing here is saved. ',
+    h('a', { href: CODESPACE, target: '_blank', rel: 'noopener' }, 'Start your own server on GitHub')),
   h('label', {}, 'Your name', nameField),
   h('fieldset', {}, h('legend', {}, 'Your pin'), ...names.map(([n, c]) => h('label', { class: 'swatch', style: `--ink:${c}`, title: n }, h('input', { type: 'radio', name: 'color', value: c, checked: c === start, 'aria-label': n })))),
   h('button', { class: 'primary' }, DEMO ? 'Walk in' : `Walk into ${roomName}`))

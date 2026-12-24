@@ -7,9 +7,23 @@ binder clips: drop a page on one, tell it what you need, and watch it walk over 
 ![The room, just after an agent fixed a script](docs/room.png)
 
 **[Walk around the demo](https://knggoldeneye.github.io/spatialdesk/)**. It runs without a server, so terminals, agents and
-other people are switched off there. Run it yourself to get those.
+other people are switched off there. Start a server to get those.
 
-## Run it
+## Start a server in your browser
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/KngGoldeneye/spatialdesk)
+
+This runs everything, terminals included, on a machine GitHub lends you. Nothing to install.
+
+1. Choose **Create codespace**. The first start takes a few minutes.
+2. When the terminal prints a link, open it. That is your room.
+3. To let others in, open the **Ports** tab, set port 8787 to **Public**, and send them the same link.
+
+It counts against your GitHub account's Codespaces allowance and stops when idle; rooms are kept until you delete the codespace.
+To give the agents a brain there, add an `ANTHROPIC_API_KEY` [Codespaces secret](https://github.com/settings/codespaces), stop the server with Ctrl+C, and run
+`AGENT_PROVIDER=anthropic npm start`.
+
+## Run it on your computer
 
 You need Node 22+, Python 3.10+ and Docker, plus a C++ toolchain on Linux (one dependency, `node-pty`, compiles there).
 
@@ -69,6 +83,7 @@ Browser (client/)                                Server (server/, Node)
 | Variable | Default | |
 |---|---|---|
 | `HOST`, `PORT` | `127.0.0.1`, `8787` | Where to listen |
+| `SPATIALDESK_URL` | | The public address, when behind a proxy. Used in the printed link and allowed as an origin |
 | `SPATIALDESK_KEY` | random, kept in `data/access-key` | The key in invite links |
 | `SPATIALDESK_DATA` | `data` | Where rooms are saved |
 | `SPATIALDESK_NETWORK` | `none` | Docker network for terminals. `bridge` gives them internet access |
@@ -90,7 +105,7 @@ GitHub runs all the tests on every push to `main` and every pull request. If the
 
 - Many websites refuse to be embedded, so web page windows stay blank for them.
 - Voice connects everyone to everyone, which suits about six people, and has no TURN relay for strict networks.
-- Agents cannot see whiteboard drawings.
+- Agents read whiteboards as pen coordinates, not as a picture, so they are poor at recognising drawings.
 - No VR: headsets cannot show live HTML inside a WebGL scene.
 
 ## License

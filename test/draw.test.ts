@@ -1,0 +1,33 @@
+import { createServer } from 'node:http'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import * as Y from 'yjs'
+import { Desk, until } from './helpers.ts'
+
+// A stand-in for Ollama that asks for one bad drawing, then a good one.
+const draw = (points: number[], color: string) => ({ role: 'assistant', content: '', tool_calls: [{ function: { name: 'draw', arguments: { whiteboard: 'Whiteboard', strokes: [{ points: [10, 10, 20, 20] }, { points, color }] } } }] })
+const replies: any[] = [draw([1, 2, 3], 'Red'), draw([100, 100, 5000, -5], 'Red'), { role: 'assistant', content: 'Drawn.' }]
+const results: string[] = []
+const model = createServer(async (req, res) => {
+  let body = ''
+  for await (const c of req) body += c
+  const last = body && JSON.parse(body).messages?.at(-1)
+  if (last?.role === 'tool') results.push(last.content)
+  res.end(JSON.stringify(req.url === '/api/tags' ? { models: [{ name: 'fake' }] } : req.url === '/api/show' ? { capabilities: ['tools'] } : { message: replies.shift() }))
+})
+const desk = new Desk()
+beforeAll(async () => {
+  await new Promise<void>((ok) => model.listen(0, '127.0.0.1', ok))
+  await desk.start({ SPATIALDESK_SANDBOX: 'local', AGENT_PROVIDER: 'ollama', OLLAMA_URL: `http://127.0.0.1:${(model.address() as any).port}` })
+  await until(() => desk.log.includes('Agents: fake'), 'agent')
+})
+afterAll(async () => { await desk.stop(); model.close() })
+
+test('an agent draws on the whiteboard, and a bad drawing leaves no trace', async () => {
+  const r = await desk.join('draw'), [agent, a] = r.find('agent')
+  const p = await desk.socket('/presence/draw')
+  p.ws.send(JSON.stringify({ t: 'ask', win: agent, text: 'draw something' }))
+  await until(() => results.length === 2 && a.get('status') === 'idle', 'drawing')
+  expect(results[0]).toContain('Stroke 2: "points" must be')
+  const strokes = (r.find('whiteboard')[1].get('strokes') as Y.Array<any>).toJSON()
+  expect(strokes).toEqual([{ color: '#26302e', points: [10, 10, 20, 20] }, { color: '#d8432f', points: [100, 100, 960, 0] }])
+})
