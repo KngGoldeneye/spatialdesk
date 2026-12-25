@@ -7,7 +7,7 @@ import { decodePose, encodePose } from '../shared/protocol.ts'
 import { Desk, KEY, until } from './helpers.ts'
 
 const desk = new Desk()
-beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local', SPATIALDESK_HEARTBEAT_MS: '300', CODESPACE_NAME: 'happy-owl', GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev' }))
+beforeAll(() => desk.start({ SPATIALDESK_SANDBOX: 'local', SPATIALDESK_HEARTBEAT_MS: '1000', SPATIALDESK_DOC_MB: '2', CODESPACE_NAME: 'happy-owl', GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: 'app.github.dev' }))
 afterAll(() => desk.stop())
 const file = (room: string, name: string) => path.join(desk.data, 'rooms', room, 'workspace', name)
 
@@ -62,8 +62,8 @@ test('someone whose connection dies silently leaves the room, and others stay', 
   a.ws.send(JSON.stringify({ t: 'me', name: 'Ghost', color: '#112233' }))
   await until(() => b.text().includes('Ghost'), 'arrival')
   ;(a.ws as any)._socket.pause() // still connected, but no longer answering
-  await until(() => b.text().includes('"leave"'), 'departure', 3000)
-  await new Promise((r) => setTimeout(r, 700))
+  await until(() => b.text().includes('"leave"'), 'departure', 5000)
+  await new Promise((r) => setTimeout(r, 1500))
   expect(b.ws.readyState).toBe(1)
 })
 
@@ -108,6 +108,44 @@ test('everyone shares one shell, and latecomers see what is on its screen', asyn
   await until(() => b.text().includes('42-done'), 'replay')
   r.windows.delete(id)
   await until(() => a.ws.readyState === 3, 'close')
+})
+
+test('a viewer on a slow connection ends up with the right screen, and endless output does not swamp anyone', async () => {
+  const r = await desk.join('flood'), [id] = r.find('terminal')
+  const [fast, slow] = [await desk.socket(`/term/flood/${id}`), await desk.socket(`/term/flood/${id}`)]
+  await until(() => fast.text().includes('$') && slow.text().includes('$'), 'prompts')
+  fast.ws.send('yes ' + 'a'.repeat(70) + '\r')
+  ;(slow.ws as any)._socket.pause()
+  await new Promise((x) => setTimeout(x, 700)) // shorter than a missed heartbeat
+  ;(slow.ws as any)._socket.resume()
+  await new Promise((x) => setTimeout(x, 2300))
+  expect(fast.text().length).toBeLessThan(12e6)
+  const t = performance.now()
+  fast.ws.send('\x03'); fast.ws.send('echo sti$((1+1))l-here\r')
+  await until(() => fast.text().includes('sti2l-here') && slow.text().includes('sti2l-here'), 'the shell to answer')
+  expect(performance.now() - t).toBeLessThan(3000)
+})
+
+test('malformed windows are removed, so they cannot break the room for others', async () => {
+  const r = await desk.join('junk'), before = r.windows.size
+  for (const type of ['constructor', 'document', 'whiteboard', 'agent', 5]) { const m = new Y.Map(); m.set('type', type); r.windows.set('bad' + type, m as any) }
+  r.windows.set('raw', 'not a window' as any)
+  r.find('terminal')[1].set('x', 'left')
+  await until(() => r.windows.size === before - 1, 'clean-up')
+})
+
+test('a room stops growing at its limit, says so, and can still be tidied', async () => {
+  const r = await desk.join('large'), p = await desk.socket('/presence/large')
+  const text = r.find('document')[1].get('text') as Y.Text
+  for (let i = 0; i < 6; i++) { text.insert(0, String(i).repeat(500_000)); await new Promise((x) => setTimeout(x, 50)) }
+  await until(() => p.text().includes('This room is full'), 'notice')
+  const size = async () => (await desk.join('large')).find('document')[1].get('text').length as number
+  const full = await size()
+  expect(full).toBeLessThan(2_100_000)
+  const other = (await desk.join('large')).find('document')[1].get('text') as Y.Text
+  other.delete(0, 1_000_000)
+  await new Promise((x) => setTimeout(x, 200))
+  expect(await size()).toBe(full - 1_000_000)
 })
 
 test('rooms survive a restart, and malformed messages do not end the process', async () => {

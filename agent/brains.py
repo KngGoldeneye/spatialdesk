@@ -2,9 +2,13 @@
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from urllib.parse import urlparse
+
+
+RETRY = {408, 409, 429, 500, 502, 503, 504, 529}
 
 
 class BrainError(Exception):
@@ -18,6 +22,24 @@ def _post(url, data, headers=None, timeout=600):
     body = None if data is None else json.dumps(data).encode()
     with opener.open(urllib.request.Request(url, body, {"content-type": "application/json", **(headers or {})}), timeout=timeout) as r:
         return json.load(r)
+
+
+def _patiently(ask, waits=(1, 4, 10, 25)):
+    """Busy servers and dropped connections are routine. Wait and try again before giving up on someone's task."""
+    for wait in (*waits, None):
+        try:
+            return ask()
+        except urllib.error.HTTPError as e:
+            if wait is None or e.code not in RETRY:
+                raise
+            try:
+                wait = min(max(float(e.headers.get("retry-after", wait)), wait), 60)
+            except ValueError:
+                pass
+        except OSError:
+            if wait is None:
+                raise
+        time.sleep(wait)
 
 
 def _detail(e):
@@ -79,6 +101,7 @@ class Ollama:
 class Claude:
     offline = False
     embed = None
+    waits = (1, 4, 10, 25)
 
     def __init__(self, key, model, url="https://api.anthropic.com"):
         self.key, self.model, self.url = key, model, url.rstrip("/")
@@ -93,10 +116,10 @@ class Claude:
         spec = [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]} for t in tools]
         for _ in range(max_steps):
             try:
-                reply = _post(self.url + "/v1/messages", {
+                reply = _patiently(lambda: _post(self.url + "/v1/messages", {
                     "model": self.model, "max_tokens": 16000, "system": task.system(), "tools": spec, "messages": messages,
                     "cache_control": {"type": "ephemeral"},
-                }, {"x-api-key": self.key, "anthropic-version": "2023-06-01"})
+                }, {"x-api-key": self.key, "anthropic-version": "2023-06-01"}), self.waits)
             except urllib.error.HTTPError as e:
                 raise BrainError(f"The Claude API refused the request ({e.code}): {_detail(e)}") from None
             except OSError as e:

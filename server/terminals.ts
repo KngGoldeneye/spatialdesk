@@ -71,6 +71,10 @@ function shellEnv(home: string) {
   }
 }
 
+/** Terminal output is passed on at up to this many characters a second. Browsers cannot draw faster, and nobody can read faster. */
+const RATE = 2_000_000
+const BEHIND = 1 << 20
+
 export interface RunResult { output: string; exitCode: number | null; timedOut: boolean }
 
 /** One shell. Everyone looking at the window shares it, late arrivals included. */
@@ -79,6 +83,11 @@ export class Terminal {
   private screen = new headless.Terminal({ cols: TERM_COLS, rows: TERM_ROWS, scrollback: 4000, allowProposedApi: true })
   private snapshot = new serialize.SerializeAddon()
   private viewers = new Set<WebSocket>()
+  /** Viewers on slow connections. They get a fresh picture of the screen once they catch up. */
+  private behind = new Set<WebSocket>()
+  private catchUp?: NodeJS.Timeout
+  private allowance = RATE
+  private refilled = 0
   private container = ''
   private starting = false
   private closed = false
@@ -125,7 +134,7 @@ export class Terminal {
         this.pty = spawn('bash', ['--norc', '--noprofile', '-i'], { ...opts, cwd: this.workspace, env })
       }
       const pty = this.pty
-      pty.onData((d) => this.emit(d))
+      pty.onData((d) => { this.emit(d); this.slowDown(pty, d.length) })
       pty.onExit(() => {
         live--
         this.pty = null; this.atPrompt = false; this.container = ''
@@ -152,7 +161,33 @@ export class Terminal {
   private emit(data: string) {
     if (this.closed) return
     this.screen.write(data)
-    for (const v of this.viewers) if (v.bufferedAmount < 4 << 20) v.send(data)
+    for (const v of this.viewers) {
+      if (this.behind.has(v)) continue
+      if (v.bufferedAmount < BEHIND) v.send(data)
+      else { this.behind.add(v); this.catchUp ??= setInterval(() => this.refresh(), 250) }
+    }
+  }
+
+  /** Skipping some output would garble the screen, so resend all of it instead. */
+  private refresh() {
+    for (const v of this.behind) {
+      if (v.readyState !== 1) this.behind.delete(v)
+      else if (v.bufferedAmount < 65536) this.sendScreen(v, () => this.behind.delete(v))
+    }
+    if (!this.behind.size) { clearInterval(this.catchUp); this.catchUp = undefined }
+  }
+  private sendScreen(v: WebSocket, then: () => void) {
+    // Drain what is queued, then send the screen as it stands; new output follows in order.
+    this.screen.write('', () => { if (v.readyState === 1 && !this.closed) { v.send('\x1bc' + this.snapshot.serialize()); then() } })
+  }
+
+  private slowDown(pty: IPty, n: number) {
+    const now = performance.now()
+    this.allowance = Math.min(RATE, this.allowance + ((now - this.refilled) / 1000) * RATE) - n
+    this.refilled = now
+    if (this.allowance >= 0) return
+    pty.pause()
+    setTimeout(() => { if (this.pty === pty) pty.resume() }, (-this.allowance / RATE) * 1000 + 20)
   }
 
   input(data: string) {
@@ -163,10 +198,9 @@ export class Terminal {
 
   view(ws: WebSocket) {
     void this.start()
-    // Drain what is queued, then send the screen as it stands; new output follows in order.
-    this.screen.write('', () => { if (ws.readyState === 1) { ws.send(this.snapshot.serialize()); this.viewers.add(ws) } })
+    this.sendScreen(ws, () => this.viewers.add(ws))
     ws.on('message', (m, binary) => { if (!binary) this.input(m.toString()) })
-    ws.on('close', () => this.viewers.delete(ws))
+    ws.on('close', () => { this.viewers.delete(ws); this.behind.delete(ws) })
   }
 
   private untilPrompt(ms: number): Promise<number | null> {
@@ -217,6 +251,7 @@ export class Terminal {
   close() {
     if (this.closed) return
     this.closed = true
+    clearInterval(this.catchUp)
     for (const v of this.viewers) v.close(4001, 'closed')
     if (this.container) execFile('docker', ['rm', '-f', this.container], () => {})
     this.pty?.kill()

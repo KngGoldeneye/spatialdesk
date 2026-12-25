@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import * as Y from 'yjs'
 import { config } from './config.ts'
 import { FACE, WHITEBOARD_HEADER, WHITEBOARD_INKS } from '../shared/protocol.ts'
-import { applyDiff } from './files.ts'
+import { applyDiff, sharedEnds, splits } from './files.ts'
 import type { Room } from './room.ts'
 
 /**
@@ -140,11 +140,14 @@ async function typeInto(job: Job, text: Y.Text, at: number, removed: number, ins
   if (removed) text.delete(at, removed)
   const step = Math.max(2, Math.ceil(inserted.length / 60))
   let cursor = Y.createRelativePositionFromTypeIndex(text, at, -1)
-  for (let i = 0; i < inserted.length; i += step) {
+  for (let i = 0, end = 0; i < inserted.length; i = end) {
+    end = i + step
+    if (splits(inserted, end)) end++
     if (i) await sleep(25)
+    if (job.stopped) throw new Error('Stopped.')
     const pos = Y.createAbsolutePositionFromRelativePosition(cursor, doc)
     if (!pos) throw new Error('The document was closed while I was typing.')
-    const piece = inserted.slice(i, i + step)
+    const piece = inserted.slice(i, end)
     text.insert(pos.index, piece)
     cursor = Y.createRelativePositionFromTypeIndex(text, pos.index + piece.length, -1)
   }
@@ -171,10 +174,7 @@ const tools: Record<string, (job: Job, a: Args) => Promise<unknown> | unknown> =
     if (body.indexOf(from, at + 1) >= 0) throw new Error('old_text appears more than once. Include more of the surrounding text.')
     goTo(job, id, 'writing')
     // Leave the unchanged ends alone.
-    let p = 0
-    while (p < from.length && p < to.length && from[p] === to[p]) p++
-    let s = 0
-    while (s < from.length - p && s < to.length - p && from[from.length - 1 - s] === to[to.length - 1 - s]) s++
+    const [p, s] = sharedEnds(from, to)
     await typeInto(job, text, at + p, from.length - p - s, to.slice(p, to.length - s))
     return 'Edited.'
   },

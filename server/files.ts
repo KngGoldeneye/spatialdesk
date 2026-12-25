@@ -1,10 +1,11 @@
-import { closeSync, constants, existsSync, fchownSync, fchmodSync, fstatSync, mkdirSync, chownSync, openSync, readFileSync, unlinkSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { closeSync, constants, existsSync, fchownSync, fchmodSync, fstatSync, lstatSync, mkdirSync, chownSync, openSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
 import path from 'node:path'
 import * as Y from 'yjs'
 import { FILE_RE } from '../shared/protocol.ts'
 
 const MAX_FILE = 512 * 1024
-const { O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC, O_NOFOLLOW, O_NONBLOCK } = constants
+const { O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = constants
 
 /** Containers run as this user, never as root. */
 export const sandboxUid = () => process.getuid?.() || 1000
@@ -27,31 +28,48 @@ export function readSafe(dir: string, name: string): string | null {
   } catch { return null } finally { if (fd !== undefined) closeSync(fd) }
 }
 
+/** Writes beside, then swaps, so a full disk can never leave half a file. The swap replaces a planted link, not its target. */
 export function writeSafe(dir: string, name: string, text: string): boolean {
   if (!FILE_RE.test(name)) return false
+  const to = path.join(dir, name), tmp = path.join(dir, `.${randomUUID()}.tmp`)
+  let mode = 0o644
+  try { const st = lstatSync(to); if (st.isFile()) mode = st.mode & 0o777 } catch {} // keep a script executable
   let fd: number | undefined
   try {
-    // No O_TRUNC until we know what we opened: a hard link or device must not be clobbered.
-    fd = openSync(path.join(dir, name), O_WRONLY | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0o644)
-    const st = fstatSync(fd)
-    if (!st.isFile() || st.nlink > 1) return false
-    closeSync(fd)
-    fd = openSync(path.join(dir, name), O_WRONLY | O_TRUNC | O_NOFOLLOW | O_NONBLOCK)
+    fd = openSync(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
     writeFileSync(fd, text)
-    if (process.getuid?.() === 0) { fchownSync(fd, sandboxUid(), sandboxGid()); fchmodSync(fd, 0o644) }
+    if (process.getuid?.() === 0) fchownSync(fd, sandboxUid(), sandboxGid())
+    fchmodSync(fd, mode)
+    closeSync(fd); fd = undefined
+    renameSync(tmp, to)
     return true
-  } catch { return false } finally { if (fd !== undefined) try { closeSync(fd) } catch {} }
+  } catch {
+    if (fd !== undefined) try { closeSync(fd) } catch {}
+    try { unlinkSync(tmp) } catch {}
+    return false
+  }
+}
+
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff
+/** Whether cutting here would split a character stored as two units, such as an emoji. Yjs corrupts the halves. */
+export const splits = (s: string, i: number) => i > 0 && i < s.length && isLow(s.charCodeAt(i)) && !isLow(s.charCodeAt(i - 1)) && s.charCodeAt(i - 1) >= 0xd800
+/** How much two texts share at the start and at the end, in whole characters. */
+export function sharedEnds(a: string, b: string): [number, number] {
+  const max = Math.min(a.length, b.length)
+  let p = 0
+  while (p < max && a[p] === b[p]) p++
+  if (splits(a, p) || splits(b, p)) p--
+  let s = 0
+  while (s < max - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++
+  if (s && (splits(a, a.length - s) || splits(b, b.length - s))) s--
+  return [p, s]
 }
 
 /** Changes `text` into `next` with the smallest single edit, so other people's carets stay put. */
 export function applyDiff(text: Y.Text, next: string, origin: unknown) {
   const prev = text.toString()
   if (prev === next) return
-  const max = Math.min(prev.length, next.length)
-  let a = 0
-  while (a < max && prev[a] === next[a]) a++
-  let b = 0
-  while (b < max - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++
+  const [a, b] = sharedEnds(prev, next)
   text.doc!.transact(() => {
     if (prev.length - a - b > 0) text.delete(a, prev.length - a - b)
     if (next.length - a - b > 0) text.insert(a, next.slice(a, next.length - b))
@@ -133,7 +151,9 @@ export class FileMirror {
     clearTimeout(m.timer)
     m.timer = undefined
     const text = m.win.get('text')?.toString() ?? ''
-    if (text !== m.onDisk && writeSafe(this.dir, m.name, text)) m.onDisk = text
+    if (text === m.onDisk) return
+    if (writeSafe(this.dir, m.name, text)) m.onDisk = text
+    else m.timer = setTimeout(() => this.push(m), 5000) // a full disk, most likely; the page itself is safe
   }
 
   private pull(name: string) {

@@ -113,6 +113,7 @@ Browser (client/)                                Server (server/, Node)
 | `SPATIALDESK_NETWORK` | `none` | Docker network for terminals. `bridge` gives them internet access |
 | `SPATIALDESK_ROOM_MB` | `1024` | File space for each room's terminals |
 | `SPATIALDESK_FREE_MB` | `2048` | Disk space that terminals may never use up |
+| `SPATIALDESK_DOC_MB` | `64` | Size of a room's text and drawings, past which it only takes small edits |
 | `SPATIALDESK_IMAGE` | `spatialdesk-sandbox` | Built from `sandbox/Dockerfile` |
 | `SPATIALDESK_SANDBOX` | `docker` | `local` skips Docker and gives the room **a shell on your machine as you** |
 | `ALLOWED_ORIGINS` | | Extra origins allowed to connect, separated by commas |

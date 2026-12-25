@@ -6,7 +6,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { WebSocket } from 'ws'
-import { POSE_DOWN, POSE_UP, windowY, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
+import { POSE_DOWN, POSE_UP, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
 import { STARTER } from '../shared/starter.ts'
 import { config } from './config.ts'
 import { FileMirror } from './files.ts'
@@ -30,6 +30,7 @@ export class Room {
   private conns = new Map<number, Conn>()
   private terminals = new Map<string, Terminal>()
   private nextId = 1
+  private bytes = 0
   private saveTimer?: NodeJS.Timeout
   private spaceTimer?: NodeJS.Timeout
   private idleTimer?: NodeJS.Timeout
@@ -41,7 +42,7 @@ export class Room {
     this.file = path.join(dir, 'room.bin')
     let saved: Buffer | null = null
     try { saved = readFileSync(this.file) } catch (e: any) { if (e.code !== 'ENOENT') throw e }
-    if (saved) Y.applyUpdate(this.doc, saved)
+    if (saved) { Y.applyUpdate(this.doc, saved); this.bytes = saved.length }
     else this.seed()
     for (const w of this.windows.values()) if (w.get('type') === 'agent' && w.get('status') !== 'idle') { w.set('status', 'idle'); w.set('at', null) }
 
@@ -52,16 +53,39 @@ export class Room {
       encoding.writeVarUint(enc, SYNC)
       syncProtocol.writeUpdate(enc, update)
       this.fanout(encoding.toUint8Array(enc))
-      this.saveTimer ??= setTimeout(() => this.save(), 1000)
+      this.bytes += update.length // corrected at each save
+      // Saving writes the whole room, so do it less often as the room grows.
+      this.saveTimer ??= setTimeout(() => this.save(), 1000 + this.bytes / 5000)
     })
     this.awareness.on('update', ({ added, updated, removed }: any, origin: any) => {
       const owned = this.syncers.get(origin)
       if (owned) { added.forEach((c: number) => owned.add(c)); removed.forEach((c: number) => owned.delete(c)) }
       this.fanout(this.awarenessFrame([...added, ...updated, ...removed]))
     })
+    this.windows.observeDeep((events) => this.tidy(events))
+    this.tidy()
     this.windows.observe(() => {
       for (const [id, t] of this.terminals) if (!this.windows.has(id)) { t.close(); this.terminals.delete(id) }
     })
+  }
+
+  /** Browsers trust what is in the room, so one malformed window would break it for everybody. Remove those. */
+  private tidy(events?: Y.YEvent<any>[]) {
+    const ids = events ? new Set(events.flatMap((e) => (e.path.length === 0 ? [...e.changes.keys.keys()] : e.path.length === 1 ? [String(e.path[0])] : []))) : [...this.windows.keys()]
+    const num = (v: unknown) => typeof v === 'number' && Math.abs(v) < 1e5
+    const bad = [...ids].filter((id) => {
+      if (!this.windows.has(id)) return false
+      const w = this.windows.get(id) as Win
+      if (!(w instanceof Y.Map) || !WINDOW_TYPES.includes(w.get('type')) || typeof w.get('title') !== 'string') return true
+      if (!['x', 'y', 'z', 'ry'].every((k) => num(w.get(k)))) return true
+      switch (w.get('type') as WindowType) {
+        case 'document': return !(w.get('text') instanceof Y.Text)
+        case 'whiteboard': return !(w.get('strokes') instanceof Y.Array)
+        case 'agent': return !(w.get('messages') instanceof Y.Array && w.get('holding') instanceof Y.Map)
+        default: return false
+      }
+    })
+    if (bad.length) this.doc.transact(() => { for (const id of bad) this.windows.delete(id) })
   }
 
   private seed() {
@@ -134,6 +158,7 @@ export class Room {
         const dec = decoding.createDecoder(new Uint8Array(data))
         const kind = decoding.readVarUint(dec)
         if (kind === SYNC) {
+          if (this.refuse(data.length)) return
           const enc = encoding.createEncoder()
           encoding.writeVarUint(enc, SYNC)
           syncProtocol.readSyncMessage(dec, enc, this.doc, ws)
@@ -157,10 +182,25 @@ export class Room {
     if (states.length) ws.send(this.awarenessFrame(states))
   }
 
+
+  private warned = 0
+  /** A full room still takes small edits, so people can tidy it up, until it is twice over. */
+  private refuse(size: number) {
+    const max = config.docMb * 1024 * 1024
+    if (this.bytes + size < max || (size < 1024 && this.bytes < 2 * max)) return false
+    if (Date.now() - this.warned > 10_000) {
+      this.warned = Date.now()
+      this.tell({ t: 'notice', text: 'This room is full, so that last change was not saved. Delete some pages or drawings, then reload.' })
+    }
+    return true
+  }
+
   // ---- people ----------------------------------------------------------------------------------
 
   attachPresence(ws: WebSocket) {
-    const id = this.nextId++ & 0xffff
+    while (!this.nextId || this.conns.has(this.nextId)) this.nextId = (this.nextId + 1) & 0xffff
+    const id = this.nextId
+    this.nextId = (id + 1) & 0xffff
     const me: Conn = { ws, peer: { id, name: 'Guest', color: '#d8432f', voice: false }, joined: false, lastPose: null }
     this.conns.set(id, me)
     this.touch()
@@ -228,7 +268,9 @@ export class Room {
     this.saveTimer = undefined
     // Write beside, then swap, so a crash mid-write cannot lose the room.
     try {
-      writeFileSync(this.file + '.tmp', Y.encodeStateAsUpdate(this.doc))
+      const state = Y.encodeStateAsUpdate(this.doc)
+      this.bytes = state.length
+      writeFileSync(this.file + '.tmp', state)
       renameSync(this.file + '.tmp', this.file)
     } catch (e: any) { // a full disk, most likely: keep everyone's work in memory and try again
       console.error(`room ${this.name}: could not save (${e.message}). Trying again in 10 seconds.`)

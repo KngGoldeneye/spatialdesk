@@ -112,6 +112,12 @@ http.listen(config.port, config.host, () => {
     removeOrphans()
     process.exit(0)
   }
+  process.on('uncaughtException', (e) => {
+    console.error('Unexpected error. Saving every room and stopping.', e)
+    for (const r of rooms.values()) try { r.save() } catch {}
+    removeOrphans()
+    process.exit(1)
+  })
   process.on('SIGINT', shutdown)
   process.on('SIGTERM', shutdown)
 })

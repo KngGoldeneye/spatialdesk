@@ -43,6 +43,7 @@ const net: Presence = new Presence({
   leave: ({ id }) => drop(id),
   signal: ({ from, data }) => void voice?.signal(from, data),
   brain: (m) => setBrain(m.brain),
+  notice: (m) => toast(m.text),
   pose: (id, p) => { if (net.peers.has(id)) pin(id).moveTo(p) },
   status(s) {
     if (s === 'refused') { provider.disconnect(); refused(); return }

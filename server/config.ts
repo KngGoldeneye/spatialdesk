@@ -28,6 +28,8 @@ export const config = {
   /** File space for each room's terminals, and disk space that terminals may never use up. */
   roomMb: megabytes('SPATIALDESK_ROOM_MB', 1024),
   freeMb: megabytes('SPATIALDESK_FREE_MB', 2048),
+  /** Size at which a room's shared text and drawings stop accepting large additions. */
+  docMb: megabytes('SPATIALDESK_DOC_MB', 64),
   idleMinutes: 10,
   heartbeatMs: Number(env.SPATIALDESK_HEARTBEAT_MS ?? 30_000),
   agent: env.AGENT_PROVIDER !== 'none',

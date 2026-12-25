@@ -50,7 +50,8 @@ export class Room {
     for (const [id, win] of windows) {
       // A window restored by Undo has the same id but is a new object, so rebuild it.
       if (this.items.has(id) && this.items.get(id)!.win !== win) this.remove(id)
-      if (!this.items.has(id) && win.get('type') in PANELS) this.add(id, win)
+      if (this.items.has(id) || !(win instanceof Y.Map) || !Object.hasOwn(PANELS, win.get('type'))) continue
+      try { this.add(id, win) } catch (e) { console.warn('Skipped a window that could not be shown', id, e) }
     }
     for (const id of [...this.items.keys()]) if (!windows.has(id)) this.remove(id)
     this.changed()
@@ -89,10 +90,10 @@ export class Room {
     this.stage.scene.add(group)
     this.stage.cssScene.add(css)
 
-    const onChange = (_e: unknown, tx: Y.Transaction) => {
+    const onChange = (events: Y.YEvent<any>[], tx: Y.Transaction) => {
       if (title.classList.contains('title') && title.textContent !== win.get('title')) title.textContent = win.get('title')
       // Hear other people, and agents, at work.
-      if (!tx.local) this.sound?.tap(group.position.x, group.position.y, group.position.z)
+      if (!tx.local && events.some((e) => e.path.length)) this.sound?.tap(group.position.x, group.position.y, group.position.z)
       this.changed()
     }
     win.observeDeep(onChange as any)

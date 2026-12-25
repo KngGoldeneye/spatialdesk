@@ -88,6 +88,17 @@ class Brains(unittest.TestCase):
         with self.assertRaisesRegex(brains.BrainError, "lost contact"):
             brains.Ollama("http://127.0.0.1:9", "m").work(FakeTask(), [], 1)
 
+    def test_busy_servers_are_retried(self):
+        done = (200, {"content": [{"type": "text", "text": "Done."}], "stop_reason": "end_turn"})
+        api = FakeApi({"/v1/messages": [(529, {"error": {"message": "Overloaded"}}), (500, {}), done]})
+        claude, task = brains.Claude("k", "m", api.url), FakeTask()
+        claude.waits = (0, 0)
+        claude.work(task, [], 1)
+        self.assertEqual((task.said, len(api.seen)), (["Done."], 3))
+        api.replies["/v1/messages"] = (529, {"error": {"message": "Overloaded"}})
+        with self.assertRaisesRegex(brains.BrainError, "529.*Overloaded"):
+            claude.work(FakeTask(), [], 1)
+
     def test_step_limit(self):
         call = {"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "list_room", "arguments": {}}}]}}
         task = FakeTask()
