@@ -57,6 +57,21 @@ export class Stage {
     fit()
   }
 
+  private frames = 0
+  private spent = 0
+  private sharpness = Math.min(devicePixelRatio, 2)
+  /** Trades sharpness of the 3D layer for smoothness on slow graphics. Text is HTML, so it stays sharp regardless. */
+  adapt(ms: number) {
+    if (ms > 400) { this.frames = this.spent = 0; return } // the tab was in the background
+    this.spent += ms
+    if (++this.frames < 45) return
+    const mean = this.spent / this.frames
+    this.frames = this.spent = 0
+    if (mean < 30) return
+    if (this.sharpness > 0.6) this.gl.setPixelRatio((this.sharpness = Math.max(0.6, this.sharpness * 0.75)))
+    else if (this.sun.castShadow) this.sun.castShadow = false
+  }
+
   render() {
     // The mat, and the light that shades it, follow the viewer: the desk has no edge.
     const { x, z } = this.camera.position

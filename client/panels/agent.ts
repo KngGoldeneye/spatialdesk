@@ -41,7 +41,7 @@ export function agentPanel({ id, win, room }: PanelContext): Panel {
     const busy = win.get('status') !== 'idle'
     go.textContent = busy ? 'Stop' : 'Send'
     go.classList.toggle('stop', busy)
-    brain.textContent = room.brain === 'demo' ? 'Off duty: agents need the server, which this demo lacks.' : room.brain === 'no model' ? 'No model connected. Can run commands and fix simple Python slips.'
+    brain.textContent = room.brain === 'demo' ? 'No model here. Can fix simple Python, run commands and draw an owl.' : room.brain === 'no model' ? 'No model connected. Can fix simple Python, run commands and draw an owl.'
       : room.brain === 'off' ? 'The agent process is not running.' : room.brain ? `Thinks with ${room.brain}` : ''
   }
   messages.observeDeep(drawLog); holding.observe(drawHeld); windows.observeDeep(onRoom); win.observe(drawState); room.onBrain.add(drawState)

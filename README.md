@@ -6,8 +6,9 @@ binder clips: drop a page on one, tell it what you need, and watch it walk over 
 
 ![The room, just after an agent fixed a script](docs/room.png)
 
-**[Walk around the demo](https://knggoldeneye.github.io/spatialdesk/)**. It runs without a server, so terminals, agents and
-other people are switched off there. Start a server to get those.
+**[Walk around the demo](https://knggoldeneye.github.io/spatialdesk/)**. It runs entirely in your browser, with real Python: hand
+`average.py` to Owl and say "fix this", or ask for a drawing of an owl. Other people, full Linux terminals and agents
+with a language model need a server.
 
 ## Start a server in your browser
 
@@ -64,7 +65,7 @@ Open the same link in a second window to see multiplayer. Change `room=` in the 
 
 ## Give the agents a brain
 
-With no model, agents can only run commands and fix simple Python slips (the demo above works).
+With no model, agents can only fix simple Python mistakes, run commands and draw one owl.
 
 | Brain | How |
 |---|---|

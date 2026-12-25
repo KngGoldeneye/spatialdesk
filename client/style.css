@@ -121,6 +121,7 @@ body.dragging .face { pointer-events: none !important; }
 .swatch { width: 38px; height: 38px; border-radius: 50%; background: var(--ink); cursor: pointer; display: grid; }
 .swatch input { appearance: none; margin: 0; border-radius: 50%; cursor: pointer; }
 .swatch input:checked { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 6px #fff; }
+.row { display: flex; gap: 8px; }
 dialog::backdrop { background: #12382f66; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 0 0 20px; max-width: 460px; }
 dt { font-weight: 600; } dd { margin: 0; }

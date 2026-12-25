@@ -52,6 +52,13 @@ describe.skipIf(!hasDocker)('in Docker (run "npm run sandbox" first)', () => {
     expect(visited).toContain(r.find('terminal')[0])
   })
 
+  test('with no model, an agent can still draw an owl', async () => {
+    const r = await desk.join('owl'), [agent, a] = r.find('agent'), p = await desk.socket('/presence/owl')
+    p.ws.send(JSON.stringify({ t: 'ask', win: agent, text: 'draw an owl' }))
+    await until(() => (a.get('messages') as Y.Array<any>).length > 2 && a.get('status') === 'idle', 'the owl', 20_000)
+    expect(r.find('whiteboard')[1].get('strokes').length).toBe(85)
+  })
+
   test('commands report real exit codes, several lines run as one, and Stop interrupts', async () => {
     const r = await desk.join('run')
     const [agent, a] = r.find('agent')

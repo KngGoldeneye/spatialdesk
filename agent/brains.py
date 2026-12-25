@@ -146,12 +146,12 @@ class Claude:
 
 
 class Rules:
-    """No model at all. Runs things, and repairs the Python mistakes the interpreter itself can explain."""
+    """No model at all. Runs things, draws one owl, and repairs the Python mistakes the interpreter itself can explain."""
     offline = True
     embed = None
     label = "no model"
-    HELP = ("No language model is connected, so I can only do two things: run a command (say: run `ls`), and fix simple Python "
-            "mistakes such as misspelled names and missing colons. Start Ollama with a model that can use tools to get the rest.")
+    HELP = ("No language model is connected, so I only know three things: I can fix simple Python "
+            "mistakes (hand me a page and say: fix this), run a command (say: run `ls`), and draw an owl. Start Ollama with a model that can use tools to get the rest.")
 
     def work(self, task, tools, max_steps):
         m = re.search(r"\brun\s+`([^`]+)`", task.text, re.I)
@@ -161,6 +161,16 @@ class Rules:
                 return task.say(out)
             code = json.loads(out)["exit_code"]
             return task.say("Done. It exited cleanly." if code == 0 else f"It ended with exit code {code}.")
+        if re.search(r"\b(draw|sketch|doodle|paint)\b", task.text, re.I):
+            boards = [w for w in task.room if w["type"] == "whiteboard"]
+            if not re.search(r"\bowls?\b", task.text, re.I):
+                return task.say("An owl is the only thing I can draw from memory. With a language model I could try that.")
+            if not boards:
+                return task.say("Put a whiteboard in the room and I will draw you one.")
+            board = next((b for b in boards if b["handed_to_you"]), boards[0])
+            with open(os.path.join(os.path.dirname(__file__), "..", "shared", "owl.json")) as f:
+                out, failed = task.act("draw", {"whiteboard": board["id"], "strokes": json.load(f)})
+            return task.say(out if failed else "There you are. A self-portrait, in a way.")
         docs = [w for w in task.room if w["type"] == "document" and w["title"].endswith(".py")]
         doc = (next((d for d in docs if d["title"] in task.text), None) or next((d for d in docs if d["handed_to_you"]), None))
         if not re.search(r"\b(fix|debug|run|repair|broken|bug|error|work)", task.text, re.I):

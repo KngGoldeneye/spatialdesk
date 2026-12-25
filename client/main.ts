@@ -3,21 +3,24 @@ import '@fontsource/barlow-semi-condensed/600.css'
 import '@fontsource/red-hat-mono/400.css'
 import '@fontsource/red-hat-mono/700.css'
 import './style.css'
-import { STARTER } from '../shared/starter.ts'
 import { WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
 import { Sound, Voice } from './audio.ts'
 import { Pin } from './characters.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
-import * as Y from 'yjs'
-import { awareness, CODESPACE, DEMO, doc, invite, Presence, provider, roomName, windows } from './net.ts'
+import { awareness, CODESPACE, DEMO, invite, Presence, provider, roomName, windows } from './net.ts'
 import { Stage } from './scene.ts'
 import { Room } from './windows.ts'
 
 await Promise.allSettled(['600 44px "Barlow Semi Condensed"', '14px "Red Hat Mono"'].map((f) => document.fonts.load(f)))
 
 const root = document.getElementById('room')!, hud = document.getElementById('hud')!
-const stage = new Stage(root)
+let stage: Stage
+try { stage = new Stage(root) } catch (e) {
+  document.body.append(h('div', { class: 'card door' }, h('h1', {}, 'This browser cannot show the room'),
+    h('p', {}, 'SpatialDesk needs WebGL 2 for its 3D graphics. Turn on hardware acceleration in the browser settings, or try another browser.')))
+  throw e
+}
 const room = new Room(stage)
 const pins = new Map<number, Pin>()
 let me: { name: string; color: string } | null = null
@@ -55,21 +58,12 @@ const net: Presence = new Presence({
 room.ask = (win, text) => net.send({ t: 'ask', win, text })
 room.stop = (win) => net.send({ t: 'stop', win })
 
+const controls = new Controls(stage, root, room, () => drawMode())
+let startOver = () => {}
 if (DEMO) {
   setBrain('demo')
-  for (const { type, at, title, text } of STARTER) {
-    const w = windows.get(room.spawn(type, at))!
-    if (title) w.set('title', title)
-    if (text) (w.get('text') as Y.Text).insert(0, text)
-  }
-  room.ask = (win, text) => doc.transact(() => {
-    const note = (role: string, by: string, body: string) => new Y.Map<any>([['role', role], ['by', by], ['text', new Y.Text(body)]])
-    windows.get(win)!.get('messages').push([note('user', me?.name ?? '', text),
-      note('agent', '', 'I can hold your pages here, but I cannot work on them: this demo has no server. Choose Start a server at the top right to get one of your own. Give it a language model too, and I can read, write, run and draw for you.')])
-  })
+  startOver = (await import('./demo/index.ts')).startDemo(room, () => me?.name ?? '', () => controls.spot())
 }
-
-const controls = new Controls(stage, root, room, () => drawMode())
 
 // ---- heads-up display -------------------------------------------------------------------------------
 const people = h('ul', { class: 'people' })
@@ -122,7 +116,8 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
     ['Click a window', 'Go to it and use it'], ['Esc', 'Step back. In a terminal, use the Step back button'],
     ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'],
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
-  h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'))
+  h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'),
+    DEMO && h('button', { type: 'button', onclick: () => { if (confirm('Clear this demo and put everything back as it was?')) startOver() } }, 'Start over')))
 
 hud.append(
   h('div', { class: 'top' }, h('strong', {}, roomName), list, back),
@@ -151,8 +146,8 @@ const nameField = h('input', { name: 'name', maxlength: '24', autocomplete: 'nic
 const door = h('form', { class: 'card door' },
   h('h1', {}, 'SpatialDesk'),
   h('p', {}, 'A desk big enough to walk around on, with working terminals, shared pages, and clips that do errands.'),
-  DEMO && h('p', { class: 'note' }, 'This is a solo demo. Walk, write, draw and move things. Terminals, agents and other people need the server, and nothing here is saved. ',
-    h('a', { href: CODESPACE, target: '_blank', rel: 'noopener' }, 'Start your own server on GitHub')),
+  DEMO && h('p', { class: 'note' }, 'This demo is yours alone and runs in your browser, real Python included. For company, full Linux terminals and smarter agents, ',
+    h('a', { href: CODESPACE, target: '_blank', rel: 'noopener' }, 'start your own server')),
   h('label', {}, 'Your name', nameField),
   h('fieldset', {}, h('legend', {}, 'Your pin'), ...names.map(([n, c]) => h('label', { class: 'swatch', style: `--ink:${c}`, title: n }, h('input', { type: 'radio', name: 'color', value: c, checked: c === start, 'aria-label': n })))),
   h('button', { class: 'primary' }, DEMO ? 'Walk in' : `Walk into ${roomName}`))
@@ -182,6 +177,7 @@ nameField.focus()
 let last = performance.now(), sent = 0
 stage.gl.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.1)
+  stage.adapt(now - last)
   last = now
   room.update(dt)
   controls.update(dt)

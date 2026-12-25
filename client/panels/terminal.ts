@@ -1,7 +1,7 @@
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { TERM_COLS, TERM_ROWS } from '../../shared/protocol.ts'
-import { h, toast } from '../dom.ts'
+import { h } from '../dom.ts'
 import { DEMO, openTerminal } from '../net.ts'
 import type { Panel, PanelContext } from '../windows.ts'
 
@@ -21,11 +21,11 @@ export function terminalPanel({ id }: PanelContext): Panel {
   term.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, quiet)
   for (const n of [10, 11, 12]) term.parser.registerOscHandler(n, (d) => d === '?')
 
+  let shell: import('../demo/shell.ts').Shell | null = null
   let ws: WebSocket, timer = 0, gone = false
   const connect = () => {
     if (DEMO) {
-      term.options.cursorBlink = false
-      term.write('\x1b[?25l\x1b[1;33mThis demo has no server, so there is no shell here.\x1b[0m\r\n\r\nChoose Start a server and this window becomes a real\r\nLinux shell in its own Docker container.\r\n\r\ngithub.com/KngGoldeneye/spatialdesk')
+      void import('../demo/shell.ts').then(({ Shell }) => { if (!gone) shell = new Shell(id, (s) => term.write(s)) })
       return
     }
     ws = openTerminal(id)
@@ -34,10 +34,10 @@ export function terminalPanel({ id }: PanelContext): Panel {
     ws.onclose = (e) => { if (!gone && e.code < 4000) timer = window.setTimeout(connect, 1500) }
   }
   const send = (s: string) => {
-    if (DEMO) { toast('Running things needs the server. This demo does not have one.'); return true }
+    if (DEMO) { shell?.input(s); return !!shell }
     if (ws.readyState !== 1) return false; ws.send(s); return true }
-  if (!DEMO) term.onData(send)
+  term.onData(send)
   // Measure the font only once it has loaded, or every column is the wrong width.
   void document.fonts.load('14px "Red Hat Mono"').finally(() => { if (!gone) { term.open(body); connect() } })
-  return { body, focus: () => term.focus(), type: (s) => send(s), dispose: () => { gone = true; clearTimeout(timer); ws?.close(); term.dispose() } }
+  return { body, focus: () => term.focus(), type: (s) => send(s), dispose: () => { gone = true; clearTimeout(timer); ws?.close(); shell?.close(); term.dispose() } }
 }

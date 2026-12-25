@@ -1,0 +1,92 @@
+// Drives the server-free demo as published: npm run demo && node test/demo.e2e.mjs [address of a live copy]
+import { createReadStream, existsSync, mkdirSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import assert from 'node:assert/strict'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' }
+const server = createServer((q, r) => {
+  const p = new URL(q.url, 'http://x').pathname.replace(/^\/spatialdesk\//, ''), f = path.join('site', p || 'index.html')
+  if (!existsSync(f)) return r.writeHead(404).end()
+  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream' }); createReadStream(f).pipe(r)
+})
+await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
+const url = process.argv[2] ?? `http://127.0.0.1:${server.address().port}/spatialdesk/`
+mkdirSync('test/shots', { recursive: true })
+const browser = await chromium.launch(), errors = []
+const page = await (await browser.newContext({ viewport: { width: 1360, height: 820 } })).newPage()
+page.setDefaultTimeout(30_000)
+page.on('pageerror', (e) => errors.push(e.message))
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+page.on('websocket', (w) => errors.push('opened a connection to ' + w.url()))
+page.on('response', (r) => r.status() >= 400 && errors.push(r.status() + ' ' + r.url()))
+page.on('dialog', (d) => d.accept())
+let step = 0
+const pass = (s) => console.log(`ok ${++step}  ${s}`)
+const enter = async () => { await page.goto(url + '?debug'); await page.fill('input[name=name]', 'Bob'); await page.click('.door .primary') }
+const go = (type) => page.evaluate((t) => { const id = [...desk.windows].find(([, w]) => w.get('type') === t)[0]; desk.controls.goTo(id); return id }, type)
+const idle = () => page.waitForFunction(() => [...desk.windows.values()].every((w) => w.get('type') !== 'agent' || (w.get('status') === 'idle' && w.get('messages').length)))
+const ask = async (text) => {
+  const n = await page.evaluate(() => [...desk.windows.values()].find((w) => w.get('type') === 'agent').get('messages').length)
+  await page.fill('.agent textarea', text); await page.press('.agent textarea', 'Enter')
+  await page.waitForFunction((n) => [...desk.windows.values()].find((w) => w.get('type') === 'agent').get('messages').length > n + 1, n); await idle()
+  return page.evaluate(() => { const m = [...desk.windows.values()].find((w) => w.get('type') === 'agent').get('messages'); return m.get(m.length - 1).get('text').toString() })
+}
+const screen = () => page.evaluate(() => [...document.querySelectorAll('.xterm-rows > div')].map((d) => d.textContent.replace(/\u00a0/g, ' ').trimEnd()).join('\n').trimEnd())
+const type = async (cmd, want) => {
+  await page.keyboard.type(cmd + '\n')
+  await page.waitForFunction((w) => [...document.querySelectorAll('.xterm-rows > div')].map((d) => d.textContent.replace(/\u00a0/g, ' ')).join('\n').includes(w), want).catch(async () => { throw new Error(`${cmd}: wanted "${want}", got:\n${await screen()}`) })
+}
+const doc = (name) => page.evaluate((n) => [...desk.windows.values()].find((w) => w.get('title') === n)?.get('text').toString(), name)
+
+try {
+  await enter()
+  const [d, a] = await page.evaluate(() => ['document', 'agent'].map((t) => [...desk.windows].find(([, w]) => w.get('type') === t)[0]))
+  await page.evaluate(([a, d]) => desk.room.hand(a, d), [a, d])
+  await go('agent')
+  assert.equal(await ask('fix this'), 'average.py runs now. I changed “valus” to “values” on line 8.')
+  assert.match(await doc('average.py'), /len\(values\)/)
+  pass('Owl fixes the starter script with real Python')
+
+  assert.match(await ask('draw an owl'), /self-portrait/)
+  assert.equal(await page.evaluate(() => [...desk.windows.values()].find((w) => w.get('type') === 'whiteboard').get('strokes').length), 85)
+  await go('whiteboard'); await page.waitForTimeout(3000); await page.screenshot({ path: 'test/shots/demo-owl.png' })
+  assert.match(await ask('draw a horse'), /only thing I can draw/)
+  assert.match(await ask('run `nope`'), /exit code 1/)
+  pass('Owl draws an owl, and is honest about horses')
+
+  await go('terminal'); await page.waitForTimeout(1500); await page.click('.terminal .screen')
+  await type('python3 average.py', 'Average temperature: 19.9')
+  await type('clear', 'workspace $')
+  await type(`python3 -c 'open("made.txt","w").write("é😀 made"); print(6*7)'`, '\n42')
+  await type('cat made.txt', 'é😀 made')
+  await type('echo "a  b" > note.md', '$'); await type('ls', 'note.md')
+  await type('open note.md', '$'); assert.equal(await doc('note.md'), 'a  b\n')
+  await go('terminal'); await page.waitForTimeout(1500); await page.click('.terminal .screen')
+  await type('clear', 'workspace $'); await type('cat nothing', 'there is no such file')
+  await type(`python3 -c 'import sys; sys.exit(3)'`, '$'); await type(`node -e 'console.log([1,2].map(x => x * 2))'`, '4')
+  await type(`python3 -c 'print(undefined_thing)'`, "NameError: name 'undefined_thing' is not defined")
+  await page.keyboard.type('python3 -c "while True: pass"\n'); await page.waitForTimeout(1500)
+  await page.keyboard.press('Control+c'); await type('echo alive', '\nalive')
+  await page.keyboard.type('python3 -c "while True: print(1)"\n')
+  await type('', 'too much output'); await type('echo still alive', '\nstill alive')
+  await page.keyboard.type('x'.repeat(150)); await page.waitForTimeout(600); for (let i = 0; i < 145; i++) await page.keyboard.press('Backspace')
+  await page.waitForTimeout(600)
+  assert.match(await screen(), /still alive\nworkspace \$ xxxxx$/)
+  await page.keyboard.press('Control+c')
+  await page.screenshot({ path: 'test/shots/demo-shell.png' })
+  pass('The shell runs Python and JavaScript, saves files, and survives endless programs')
+
+  await page.waitForTimeout(1200); await enter()
+  assert.match(await doc('average.py'), /len\(values\)/); assert.equal(await doc('note.md'), 'a  b\n')
+  await page.waitForTimeout(500); await go('terminal'); await page.waitForTimeout(1500); await page.click('.terminal .screen'); await type('ls', 'made.txt')
+  await page.click('.back'); await page.click('.top.right >> text=Help'); await Promise.all([page.waitForNavigation(), page.click('text=Start over')])
+  await page.waitForFunction(() => window.desk?.windows.size === 4)
+  assert.match(await doc('average.py'), /len\(valus\)/)
+  pass('The room is kept between visits, and Start over resets it')
+  assert.deepEqual(errors, [])
+  pass('No errors, failed requests or connections')
+} catch (e) { console.error(e, errors); await page.screenshot({ path: 'test/shots/demo-failed.png' }).catch(() => {}); process.exitCode = 1 }
+finally { await browser.close(); server.close() }
