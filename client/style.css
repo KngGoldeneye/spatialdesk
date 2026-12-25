@@ -132,4 +132,6 @@ dt { font-weight: 600; } dd { margin: 0; }
 @media (max-width: 720px) {
   .ruler .tool { padding: 5px 8px; } .ruler .tool span { font-size: 0; } .ping { display: none; }
   .top.right { top: 62px; right: auto; left: 12px; }
+  .at-window .top.right { display: none; }
+  .door { left: 12px; right: 12px; width: auto; max-height: calc(100dvh - 24px); overflow: auto; }
 }

@@ -25,7 +25,7 @@ export function agentPanel({ id, win, room }: PanelContext): Panel {
     const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 60
     log.replaceChildren(...(messages.length ? messages.map((m) => h('li', { class: m.get('role') },
       m.get('role') === 'user' ? h('b', {}, m.get('by')) : null, m.get('text').toString()))
-      : [h('li', { class: 'empty' }, `Drag a page or a terminal by its yellow handle and drop it on ${name()}, then say what you need. For example: fix this.`)]))
+      : [h('li', { class: 'empty' }, `Drag a page or a terminal by its yellow handle and drop it on ${name()}, then say what you need. For example: fix this. Or just ask: draw an owl.`)]))
     if (pinned) log.scrollTop = log.scrollHeight
   }
   const drawHeld = () => {

@@ -248,11 +248,12 @@ export class Terminal {
 
   text(last: number) { return this.lines(0).split('\n').slice(-last).join('\n') }
 
-  close() {
+  /** 'gone': the window was closed. 'restart': the server is stopping, and browsers should try again. */
+  close(why: 'gone' | 'restart') {
     if (this.closed) return
     this.closed = true
     clearInterval(this.catchUp)
-    for (const v of this.viewers) v.close(4001, 'closed')
+    for (const v of this.viewers) v.close(why === 'gone' ? 4001 : 1012, why)
     if (this.container) execFile('docker', ['rm', '-f', this.container], () => {})
     this.pty?.kill()
     this.screen.dispose()

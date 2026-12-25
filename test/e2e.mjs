@@ -10,8 +10,10 @@ const { chromium } = createRequire(import.meta.url)('playwright')
 
 const shots = path.resolve('test/shots'), data = mkdtempSync(path.join(os.tmpdir(), 'spatialdesk-e2e-')), PORT = '8799'
 mkdirSync(shots, { recursive: true })
-const server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT, SPATIALDESK_DATA: data, SPATIALDESK_KEY: 'k', AGENT_PROVIDER: 'offline' } })
-await new Promise((ok) => server.stdout.on('data', (d) => /Agents:/.test(d) && ok()))
+const launch = () => spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, PORT, SPATIALDESK_DATA: data, SPATIALDESK_KEY: 'k', AGENT_PROVIDER: 'offline' } })
+const ready = (s) => new Promise((ok) => s.stdout.on('data', (d) => /Agents:/.test(d) && ok()))
+let server = launch()
+await ready(server)
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
 const errors = []
 let step = 0
@@ -107,6 +109,18 @@ try {
   await lin.waitForFunction(() => { const l = [...(desk.voice?.links.values() ?? [])][0]; return l?.pc.connectionState === 'connected' && l.panner && l.meter })
   await lin.waitForFunction(() => { const l = [...desk.voice.links.values()][0], b = new Float32Array(256); l.meter.getFloatTimeDomainData(b); return b.some((v) => Math.abs(v) > 0.005) })
   pass("Lin hears Ada's microphone, placed in the room")
+
+  await new Promise((r) => { server.once('exit', r); server.kill() })
+  server = launch()
+  await ready(server)
+  await ada.waitForFunction(() => [...desk.pins.values()].some((p) => p.name === 'Lin' && p.group.visible))
+  await lin.evaluate((id) => desk.controls.goTo(id), term); await settle(lin)
+  await lin.waitForFunction(() => !document.querySelector('.xterm-rows').textContent.includes('typed by Lin') && document.querySelector('.xterm-rows').textContent.includes('$'))
+  await lin.click('.terminal .screen'); await lin.keyboard.type('echo back-$((1+1))-work\n')
+  await ada.waitForFunction(() => document.querySelector('.xterm-rows').textContent.includes('back-2-work'))
+  // The lost connections are expected; anything else is not.
+  errors.splice(0, errors.length, ...errors.filter((e) => !/WebSocket connection to/.test(e)))
+  pass('When the server restarts, people, pages and terminals come back by themselves')
 
   await ada.click('.ruler >> text=Agent'); await settle(ada)
   assert.equal(await ada.evaluate(() => desk.room.clips.size), 2)

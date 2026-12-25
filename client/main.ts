@@ -91,6 +91,7 @@ function drawThings() {
 room.changed = drawThings
 function drawMode() {
   back.hidden = controls.mode !== 'window'
+  document.body.classList.toggle('at-window', !back.hidden)
   aboveButton.setAttribute('aria-pressed', String(controls.mode === 'above'))
 }
 

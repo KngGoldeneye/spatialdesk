@@ -65,7 +65,7 @@ export class Room {
     this.windows.observeDeep((events) => this.tidy(events))
     this.tidy()
     this.windows.observe(() => {
-      for (const [id, t] of this.terminals) if (!this.windows.has(id)) { t.close(); this.terminals.delete(id) }
+      for (const [id, t] of this.terminals) if (!this.windows.has(id)) { t.close('gone'); this.terminals.delete(id) }
     })
   }
 
@@ -280,7 +280,7 @@ export class Room {
 
   close() {
     clearTimeout(this.idleTimer)
-    for (const t of this.terminals.values()) t.close()
+    for (const t of this.terminals.values()) t.close('restart')
     this.terminals.clear()
     this.files.close()
     this.save()
