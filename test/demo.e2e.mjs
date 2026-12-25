@@ -1,10 +1,11 @@
 // Drives the server-free demo as published: npm run demo && node test/demo.e2e.mjs [address of a live copy]
+// BROWSER=firefox or webkit tries another engine.
 import { createReadStream, existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-const { chromium } = createRequire(import.meta.url)('playwright')
+const { [process.env.BROWSER ?? 'chromium']: engine } = createRequire(import.meta.url)('playwright')
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' }
 const server = createServer((q, r) => {
@@ -15,7 +16,7 @@ const server = createServer((q, r) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const url = process.argv[2] ?? `http://127.0.0.1:${server.address().port}/spatialdesk/`
 mkdirSync('test/shots', { recursive: true })
-const browser = await chromium.launch(), errors = []
+const browser = await engine.launch(), errors = []
 const page = await (await browser.newContext({ viewport: { width: 1360, height: 820 } })).newPage()
 page.setDefaultTimeout(30_000)
 page.on('pageerror', (e) => errors.push(e.message))
@@ -88,5 +89,5 @@ try {
   pass('The room is kept between visits, and Start over resets it')
   assert.deepEqual(errors, [])
   pass('No errors, failed requests or connections')
-} catch (e) { console.error(e, errors); await page.screenshot({ path: 'test/shots/demo-failed.png' }).catch(() => {}); process.exitCode = 1 }
+} catch (e) { console.error(e, errors); await page.screenshot({ path: `test/shots/demo-failed-${process.env.BROWSER ?? 'chromium'}.png` }).catch(() => {}); process.exitCode = 1 }
 finally { await browser.close(); server.close() }
