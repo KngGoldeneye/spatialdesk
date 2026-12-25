@@ -16,8 +16,9 @@ const server = createServer((q, r) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
 const url = process.argv[2] ?? `http://127.0.0.1:${server.address().port}/spatialdesk/`
 mkdirSync('test/shots', { recursive: true })
+// CI has no graphics card, so Firefox needs persuading.
 const browser = await engine.launch(process.env.BROWSER === 'firefox'
-  ? { headless: !process.env.DISPLAY, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'gfx.webrender.software': true } } : {}) // CI has no graphics card, errors = []
+  ? { headless: !process.env.DISPLAY, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'gfx.webrender.software': true } } : {}), errors = []
 const page = await (await browser.newContext({ viewport: { width: 1360, height: 820 } })).newPage()
 page.setDefaultTimeout(30_000)
 page.on('pageerror', (e) => errors.push(e.message))

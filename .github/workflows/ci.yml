@@ -65,7 +65,8 @@ jobs:
       - run: npm run demo
       - run: npm install --no-save --ignore-scripts playwright@1.63.0
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: xvfb-run -a node test/demo.e2e.mjs # a virtual display: Firefox has no WebGL without one
+      # Firefox has no WebGL without a display, so give it a virtual one.
+      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node test/demo.e2e.mjs
         env:
           BROWSER: ${{ matrix.browser }}
       - uses: actions/upload-artifact@v7
