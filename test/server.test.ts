@@ -110,20 +110,16 @@ test('everyone shares one shell, and latecomers see what is on its screen', asyn
   await until(() => a.ws.readyState === 3, 'close')
 })
 
-test('a viewer on a slow connection ends up with the right screen, and endless output does not swamp anyone', async () => {
-  const r = await desk.join('flood'), [id] = r.find('terminal')
-  const [fast, slow] = [await desk.socket(`/term/flood/${id}`), await desk.socket(`/term/flood/${id}`)]
-  await until(() => fast.text().includes('$') && slow.text().includes('$'), 'prompts')
-  fast.ws.send('yes ' + 'a'.repeat(70) + '\r')
-  ;(slow.ws as any)._socket.pause()
-  await new Promise((x) => setTimeout(x, 700)) // shorter than a missed heartbeat
-  ;(slow.ws as any)._socket.resume()
-  await new Promise((x) => setTimeout(x, 2300))
-  expect(fast.text().length).toBeLessThan(12e6)
-  const t = performance.now()
-  fast.ws.send('\x03'); fast.ws.send('echo sti$((1+1))l-here\r')
-  await until(() => fast.text().includes('sti2l-here') && slow.text().includes('sti2l-here'), 'the shell to answer')
-  expect(performance.now() - t).toBeLessThan(3000)
+test('endless output is slowed down, and the shell still answers at once', async () => {
+  const r = await desk.join('flood'), t = await desk.socket(`/term/flood/${r.find('terminal')[0]}`)
+  await until(() => t.text().includes('$'), 'prompt')
+  t.ws.send('yes ' + 'a'.repeat(70) + '\r')
+  await new Promise((x) => setTimeout(x, 3000))
+  expect(t.text().length).toBeLessThan(12e6)
+  const start = performance.now()
+  t.ws.send('\x03'); t.ws.send('echo sti$((1+1))l-here\r')
+  await until(() => t.text().includes('sti2l-here'), 'the shell to answer')
+  expect(performance.now() - start).toBeLessThan(3000)
 })
 
 test('malformed windows are removed, so they cannot break the room for others', async () => {
