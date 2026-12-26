@@ -117,6 +117,9 @@ class Brains(unittest.TestCase):
             self.assertTrue(brains.choose().offline)  # a key lying around is not permission to spend it
             with mock.patch.dict(os.environ, {"SPATIALDESK_CODESPACE": "1"}):
                 self.assertIsInstance(brains.choose(), brains.Claude)
+                self.assertEqual(brains.choose().model, "claude-haiku-5-5")
+                with mock.patch.dict(os.environ, {"AGENT_MODEL": "another"}):
+                    self.assertEqual(brains.choose().model, "another")
 
     def test_step_limit(self):
         call = {"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "list_room", "arguments": {}}}]}}

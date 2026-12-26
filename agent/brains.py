@@ -229,7 +229,7 @@ def choose():
         key = os.environ.get("ANTHROPIC_API_KEY")
         if not key:
             raise SystemExit("AGENT_PROVIDER=anthropic needs ANTHROPIC_API_KEY.")
-        return Claude(key, model or "claude-opus-5-6", os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+        return Claude(key, model or "claude-haiku-5-5", os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
     if provider in ("auto", "ollama"):
         url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
         try:

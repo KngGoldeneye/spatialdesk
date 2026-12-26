@@ -74,7 +74,8 @@ With no model, agents can only fix simple Python mistakes, run commands and draw
 | Claude | `AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=… npm start`. Room contents the agent reads are sent to Anthropic. |
 
 Set both in the shell, then `npm run check-model` asks the model to do one tiny job and tells you whether agents will work.
-Claude Opus 5.6 is the default, and keeps data for 30 days; `AGENT_MODEL=claude-haiku-5-5` costs far less and is less capable.
+Agents use Claude Haiku 5.5, the least expensive model, and never a dearer one unless you name it: `AGENT_MODEL=claude-opus-5-6` is
+far more capable and costs about 40 times as much.
 
 ## How it works
 
