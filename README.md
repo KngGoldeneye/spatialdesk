@@ -18,11 +18,11 @@ This runs everything, terminals included, on a machine GitHub lends you. Nothing
 
 1. Choose **Create codespace**. The first start takes a few minutes.
 2. When the terminal prints a link, open it. That is your room.
-3. To let others in, open the **Ports** tab, set port 8787 to **Public**, and send them the same link.
+3. To give the agents a brain, paste an Anthropic API key when GitHub offers `ANTHROPIC_API_KEY` as you create the codespace, or add it later as a
+   [Codespaces secret](https://github.com/settings/codespaces) for this repository and restart the codespace. `npm run check-model` tells you whether it works.
+4. To let others in, open the **Ports** tab, set port 8787 to **Public**, and send them the same link.
 
 It counts against your GitHub account's Codespaces allowance and stops when idle; rooms are kept until you delete the codespace.
-To give the agents a brain there, add an `ANTHROPIC_API_KEY` [Codespaces secret](https://github.com/settings/codespaces), stop the server with Ctrl+C, and run
-`AGENT_PROVIDER=anthropic npm start`.
 
 ## Keep one always on
 
@@ -42,6 +42,7 @@ It sets up HTTPS, starts SpatialDesk on every boot, and prints your invite link.
 | Update | the install command again |
 | Connect a model or change settings | `sudo nano /etc/spatialdesk.env`, then `sudo systemctl restart spatialdesk` |
 | Cut off everyone who has the link | `sudo rm /var/lib/spatialdesk/access-key`, then `sudo systemctl restart spatialdesk` |
+| Check that the model works | `sudo spatialdesk-check-model` |
 | Read the log | `sudo journalctl -u spatialdesk -f` |
 | Back up | copy `/var/lib/spatialdesk` |
 
@@ -71,6 +72,9 @@ With no model, agents can only fix simple Python mistakes, run commands and draw
 |---|---|
 | Local, private | Run [Ollama](https://ollama.com) with a model that supports tools, such as `ollama pull qwen3`. It is found automatically. Add `ollama pull nomic-embed-text` for search by meaning. |
 | Claude | `AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=… npm start`. Room contents the agent reads are sent to Anthropic. |
+
+Set both in the shell, then `npm run check-model` asks the model to do one tiny job and tells you whether agents will work.
+Claude Opus 5.6 is the default, and keeps data for 30 days; `AGENT_MODEL=claude-haiku-5-5` costs far less and is less capable.
 
 ## How it works
 

@@ -221,8 +221,10 @@ def suggest(source, output, filename):
 
 
 def choose():
-    provider = os.environ.get("AGENT_PROVIDER", "auto")
+    provider = os.environ.get("AGENT_PROVIDER") or "auto"
     model = os.environ.get("AGENT_MODEL")
+    if provider == "auto" and os.environ.get("SPATIALDESK_CODESPACE") and os.environ.get("ANTHROPIC_API_KEY"):
+        provider = "anthropic"  # the codespace asks for a key for exactly this purpose
     if provider == "anthropic":
         key = os.environ.get("ANTHROPIC_API_KEY")
         if not key:

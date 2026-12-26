@@ -64,6 +64,13 @@ jobs:
           [ "$(sudo stat -c %a /etc/spatialdesk.env)" = 600 ]
           ! cat /var/lib/spatialdesk/access-key
           sudo ss -ltnH 'sport = :8787' | grep -q '127.0.0.1:8787'
+      - name: Checking the model says what is missing, then what the API says
+        run: |
+          sudo spatialdesk-check-model | tee out.txt || true
+          grep -q 'No model is connected' out.txt
+          sudo sed -i 's/^#AGENT_PROVIDER/AGENT_PROVIDER/; s/^#ANTHROPIC_API_KEY=/ANTHROPIC_API_KEY=not-a-key/' /etc/spatialdesk.env
+          sudo spatialdesk-check-model | tee out.txt || true
+          grep -q '401' out.txt
       - name: Crash it
         run: |
           sudo systemctl kill -s KILL spatialdesk

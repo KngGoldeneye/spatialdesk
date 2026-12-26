@@ -126,7 +126,13 @@ EOF
 [ "\$(id -u)" = 0 ] || { echo 'Run: sudo spatialdesk-link'; exit 1; }
 echo "\$(sed -n 's/^SPATIALDESK_URL=//p' $CONF)/#room=\${1:-studio}&key=\$(cat $DATA/access-key)"
 EOF
-  chmod 755 /usr/local/bin/spatialdesk-link
+  cat >/usr/local/bin/spatialdesk-check-model <<EOF
+#!/bin/sh
+# Asks the configured model to do one tiny job.
+[ "\$(id -u)" = 0 ] || { echo 'Run: sudo spatialdesk-check-model'; exit 1; }
+exec systemd-run --quiet --wait --pipe --collect -p User=spatialdesk -p EnvironmentFile=$CONF python3 -B $APP/agent/check.py
+EOF
+  chmod 755 /usr/local/bin/spatialdesk-link /usr/local/bin/spatialdesk-check-model
 }
 
 start() {

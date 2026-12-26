@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 import brains
+import check
 import main
 import search
 
@@ -98,6 +99,24 @@ class Brains(unittest.TestCase):
         api.replies["/v1/messages"] = (529, {"error": {"message": "Overloaded"}})
         with self.assertRaisesRegex(brains.BrainError, "529.*Overloaded"):
             claude.work(FakeTask(), [], 1)
+
+    def test_check_model(self):
+        use = {"content": [{"type": "tool_use", "id": "t", "name": "read_document", "input": {"document": "n1"}}], "stop_reason": "tool_use"}
+        def say(text):
+            return {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}
+        def result(*replies):
+            return check.check(brains.Claude("k", "m", FakeApi({"/v1/messages": list(replies)}).url))
+        self.assertTrue(result((200, use), (200, say("Marmalade")))[0])
+        self.assertIn("did not use its tools", result((200, say("Marmalade?")))[1])
+        self.assertIn("401", result((401, {"error": {"message": "invalid x-api-key"}}))[1])
+        self.assertIn("No model is connected", check.check(brains.Rules())[1])
+
+    def test_choosing_claude(self):
+        key = {"ANTHROPIC_API_KEY": "k", "AGENT_PROVIDER": "", "OLLAMA_URL": "http://127.0.0.1:9"}
+        with mock.patch.dict(os.environ, key):
+            self.assertTrue(brains.choose().offline)  # a key lying around is not permission to spend it
+            with mock.patch.dict(os.environ, {"SPATIALDESK_CODESPACE": "1"}):
+                self.assertIsInstance(brains.choose(), brains.Claude)
 
     def test_step_limit(self):
         call = {"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "list_room", "arguments": {}}}]}}
