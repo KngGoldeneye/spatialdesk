@@ -28,3 +28,17 @@ test('a viewer who falls behind is given the whole screen again, not a garbled o
   await new Promise((r) => setTimeout(r, 400))
   expect(await render(slow.text())).toBe(await render(fast.text()))
 }, 45_000)
+
+test('someone who joins while output is pouring out misses none of it', async () => {
+  const [id] = (await desk.join('join')).find('terminal'), first = await desk.socket(`/term/join/${id}`)
+  await until(() => first.text().includes('$'), 'prompt')
+  first.ws.send('for i in $(seq 100000 160000); do echo n$i; done; echo fin$((1+1))shed\r')
+  const late: typeof first[] = []
+  for (let i = 0; i < 40; i++) { late.push(await desk.socket(`/term/join/${id}`)); await new Promise((r) => setTimeout(r, 7)) }
+  await until(() => late.every((t) => t.got.slice(-5).join('').includes('fin2shed')), 'everyone to see the end', 25_000)
+  const gaps = late.filter((t) => {
+    const seen = [...t.text().matchAll(/n(1\d{5})/g)].map((m) => Number(m[1]))
+    return seen.some((n, i) => i && n !== seen[i - 1] + 1)
+  })
+  expect(gaps.length).toBe(0)
+}, 45_000)

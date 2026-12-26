@@ -85,6 +85,8 @@ export class Terminal {
   private viewers = new Set<WebSocket>()
   /** Viewers on slow connections. They get a fresh picture of the screen once they catch up. */
   private behind = new Set<WebSocket>()
+  /** Output that arrived while a picture of the screen was being taken for someone. */
+  private late = new Map<WebSocket, string[]>()
   private catchUp?: NodeJS.Timeout
   private allowance = RATE
   private refilled = 0
@@ -161,6 +163,7 @@ export class Terminal {
   private emit(data: string) {
     if (this.closed) return
     this.screen.write(data)
+    for (const missed of this.late.values()) missed.push(data)
     for (const v of this.viewers) {
       if (this.behind.has(v)) continue
       if (v.bufferedAmount < BEHIND) v.send(data)
@@ -178,7 +181,13 @@ export class Terminal {
   }
   private sendScreen(v: WebSocket, then: () => void) {
     // Drain what is queued, then send the screen as it stands; new output follows in order.
-    this.screen.write('', () => { if (v.readyState === 1 && !this.closed) { v.send('\x1bc' + this.snapshot.serialize()); then() } })
+    if (this.late.has(v)) return
+    this.late.set(v, [])
+    this.screen.write('', () => {
+      const missed = this.late.get(v) ?? []
+      this.late.delete(v)
+      if (v.readyState === 1 && !this.closed) { v.send('\x1bc' + this.snapshot.serialize() + missed.join('')); then() }
+    })
   }
 
   private slowDown(pty: IPty, n: number) {
