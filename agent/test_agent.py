@@ -112,7 +112,7 @@ class Brains(unittest.TestCase):
         self.assertIn("No model is connected", check.check(brains.Rules())[1])
 
     def test_choosing_claude(self):
-        key = {"ANTHROPIC_API_KEY": "k", "AGENT_PROVIDER": "", "OLLAMA_URL": "http://127.0.0.1:9"}
+        key = {"ANTHROPIC_API_KEY": "k", "AGENT_PROVIDER": "", "SPATIALDESK_CODESPACE": "", "OLLAMA_URL": "http://127.0.0.1:9"}
         with mock.patch.dict(os.environ, key):
             self.assertTrue(brains.choose().offline)  # a key lying around is not permission to spend it
             with mock.patch.dict(os.environ, {"SPATIALDESK_CODESPACE": "1"}):
