@@ -41,6 +41,8 @@ jobs:
     env:
       SPATIALDESK_REPO: file://${{ github.workspace }}
       SPATIALDESK_REF: under-test
+      # Some GitHub machines run a proxy of their own on port 443 of another local address.
+      SPATIALDESK_BIND: 127.0.0.1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -52,7 +54,7 @@ jobs:
       - name: Install
         # As a provider's "user data" runs it: as root, with almost no environment, and the setup page's choices.
         run: |
-          cat deploy/install.sh | sudo env -i PATH="$PATH" SPATIALDESK_REPO="$SPATIALDESK_REPO" SPATIALDESK_REF="$SPATIALDESK_REF" \
+          cat deploy/install.sh | sudo env -i PATH="$PATH" SPATIALDESK_REPO="$SPATIALDESK_REPO" SPATIALDESK_REF="$SPATIALDESK_REF" SPATIALDESK_BIND="$SPATIALDESK_BIND" \
             SPATIALDESK_KEY=chosen-on-the-setup-page1 bash -s -- localhost
           sudo spatialdesk-link | grep -q 'key=chosen-on-the-setup-page1$'
       - name: Use it over HTTPS

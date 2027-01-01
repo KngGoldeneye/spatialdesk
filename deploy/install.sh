@@ -8,6 +8,8 @@ set -euo pipefail
 
 REPO=${SPATIALDESK_REPO:-https://github.com/KngGoldeneye/spatialdesk}
 REF=${SPATIALDESK_REF:-main}
+# Listen on this address only, for machines with several. Empty means all of them.
+BIND=${SPATIALDESK_BIND:-}
 APP=/opt/spatialdesk NODE=/opt/spatialdesk-node DATA=/var/lib/spatialdesk CONF=/etc/spatialdesk.env
 CADDY=/etc/caddy/Caddyfile MARK='# Managed by SpatialDesk'
 
@@ -135,7 +137,8 @@ WantedBy=multi-user.target
 EOF
   cat >"$CADDY" <<EOF
 $MARK
-$DOMAIN {
+$DOMAIN {${BIND:+
+	bind $BIND}
 	encode gzip
 	reverse_proxy 127.0.0.1:8787
 }
@@ -200,6 +203,7 @@ main() {
   [ "$(id -u)" = 0 ] || die 'Run this with sudo.'
   [[ ${SPATIALDESK_KEY:-} =~ ^([A-Za-z0-9_-]{20,64})?$ ]] || die 'SPATIALDESK_KEY must be 20 to 64 letters, numbers, dashes or underscores.'
   [[ ${ANTHROPIC_API_KEY:-} =~ ^[A-Za-z0-9_-]*$ ]] || die 'ANTHROPIC_API_KEY has characters that do not belong in a key.'
+  [[ $BIND =~ ^[0-9a-fA-F.:]*$ ]] || die 'SPATIALDESK_BIND must be an IP address.'
   export HOME=${HOME:-/root} # start-up scripts run without one
   command -v apt-get >/dev/null && [ -d /run/systemd/system ] || die 'This needs Ubuntu 24.04+ or Debian 12+.'
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
