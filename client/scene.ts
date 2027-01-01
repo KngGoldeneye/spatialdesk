@@ -180,9 +180,9 @@ export class Label {
     this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false }))
     this.sprite.visible = false
   }
-  set(text: string, bg = this.bg) {
-    if (text === this.text && bg === this.bg) return
-    this.text = text; this.bg = bg
+  set(text: string, bg = this.bg, fg = this.fg) {
+    if (text === this.text && bg === this.bg && fg === this.fg) return
+    this.text = text; this.bg = bg; this.fg = fg
     this.sprite.visible = !!text
     if (!text) return
     const g = this.canvas.getContext('2d')!

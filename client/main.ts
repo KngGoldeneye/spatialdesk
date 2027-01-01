@@ -3,9 +3,10 @@ import '@fontsource/barlow-semi-condensed/600.css'
 import '@fontsource/red-hat-mono/400.css'
 import '@fontsource/red-hat-mono/700.css'
 import './style.css'
-import { ROOM_RE, TOYS, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
+import { ROOM_RE, TOYS, type Look, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
 import { Sound, Voice } from './audio.ts'
-import { Pin } from './characters.ts'
+import { Pin, readable } from './pin.ts'
+import { savedOutfit, wardrobe } from './wardrobe.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
 import { Toys } from './toys.ts'
@@ -24,10 +25,9 @@ try { stage = new Stage(root) } catch (e) {
 }
 const room = new Room(stage)
 const pins = new Map<number, Pin>()
-let me: { name: string; color: string } | null = null
+let me: { name: string; color: string; look: Look } | null = null
 let sound: Sound | null = null
 let voice: Voice | null = null
-const COLORS = { Red: '#d8432f', Yellow: '#b97800', Blue: '#2f55a4', Green: '#25805f', Violet: '#8a5a9e', Pink: '#c4487c' }
 
 // ---- people ----------------------------------------------------------------------------------------
 const pin = (id: number) => { let p = pins.get(id); if (!p) pins.set(id, (p = new Pin(stage.scene))); return p }
@@ -37,12 +37,12 @@ let lost = false
 const net: Presence = new Presence({
   hello(m) {
     for (const id of [...pins.keys()]) drop(id)
-    for (const p of m.peers) { pin(p.id).identify(p.name, p.color); voice?.greet(p.id) }
+    for (const p of m.peers) { pin(p.id).identify(p.name, p.color, p.look); voice?.greet(p.id) }
     setBrain(m.brain); drawPeople()
   },
   peer({ peer }) {
     if (!pins.has(peer.id)) { if (me) toast(`${peer.name} joined`); voice?.greet(peer.id) }
-    pin(peer.id).identify(peer.name, peer.color); drawPeople()
+    pin(peer.id).identify(peer.name, peer.color, peer.look); drawPeople()
   },
   leave: ({ id }) => drop(id),
   signal: ({ from, data }) => void voice?.signal(from, data),
@@ -147,12 +147,12 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
   h('dl', {}, ...([
     ['W A S D', 'Walk. Hold Shift to run'], ['Q E', 'Turn'], ['Drag', 'Look around'], ['Click the mat', 'Walk there'],
     ['Click a window', 'Go to it and use it'], ['Esc', 'Step back. In a terminal, use the Step back button'],
-    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'],
+    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'], ['Pin button', 'Change how you look to others'],
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
   h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'),
     DEMO && h('button', { type: 'button', onclick: () => { if (confirm('Clear this demo and put everything back as it was?')) startOver() } }, 'Start over')))
 
-const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', ball: 'Beach ball', duck: 'Duck', car: 'Wind-up car', rocket: 'Rocket', top: 'Spinning top', die: 'Die', xylophone: 'Xylophone', lantern: 'Lantern', plant: 'Plant' }
+const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', ball: 'Beach ball', duck: 'Duck', car: 'Wind-up car', rocket: 'Rocket', top: 'Spinning top', die: 'Die', xylophone: 'Xylophone', lantern: 'Lantern', drum: 'Drum', robot: 'Robot', ufo: 'UFO', fireworks: 'Fireworks', bubbles: 'Bubble machine', jackbox: 'Jack-in-the-box', magicball: 'Magic ball', snowglobe: 'Snow globe', plant: 'Plant' }
 const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summary', { class: 'tool' }, icon('toys'), h('span', {}, 'Toys')), h('div', { class: 'popover up' },
   ...TOYS.map((kind) => h('button', { type: 'button', onclick: () => {
     if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
@@ -165,7 +165,7 @@ const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summ
 
 hud.append(
   h('div', { class: 'top' }, DEMO ? h('strong', {}, 'demo') : roomsMenu, list, back),
-  h('div', { class: 'top right' }, ping, lightButton, soundButton, DEMO ? null : micButton,
+  h('div', { class: 'top right' }, ping, h('button', { type: 'button', class: 'icon', title: 'Change your pin', 'aria-label': 'Change your pin', onclick: () => openCloset() }, icon('pin')), lightButton, soundButton, DEMO ? null : micButton,
     DEMO && h('button', { type: 'button', class: 'code', onclick: () => setup?.showModal() }, 'Start a server'),
     DEMO ? h('a', { class: 'code source', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(invite()); toast('Invite link copied. Anyone who has it can use the terminals in this room.') } catch { prompt('Copy this link', invite()) }
@@ -182,11 +182,25 @@ document.addEventListener('pointerdown', (e) => { for (const d of [list, roomsMe
 if (setup) hud.after(setup)
 addEventListener('keydown', (e) => { if (e.key === '?' && !typing() && me && !document.activeElement?.closest('.face')) help.showModal() })
 
+// ---- your pin ---------------------------------------------------------------------------------------
+const self = new Pin(stage.scene)
+function dress(name: string) {
+  const o = dressing.outfit
+  me = { name, ...o }
+  self.identify(name, o.color, o.look)
+  // Other people's editors put white text on this colour, so a pale one is darkened there.
+  const ink = readable(o.color) === '#ffffff' ? o.color : '#' + [1, 3, 5].map((i) => Math.round(parseInt(o.color.slice(i, i + 2), 16) * 0.55).toString(16).padStart(2, '0')).join('')
+  awareness.setLocalStateField('user', { name, color: ink, colorLight: ink + '33' })
+}
+const closet = h('dialog', { class: 'card closet' }, h('h2', {}, 'Your pin'), h('div', { class: 'here' }),
+  h('button', { type: 'button', class: 'primary', onclick: () => closet.close() }, 'Done'))
+closet.addEventListener('close', () => { dressing.save(); dress(me?.name ?? 'Guest'); net.introduce(); drawPeople() })
+hud.append(closet)
+function openCloset() { closet.querySelector('.here')!.replaceChildren(dressing.el); closet.showModal(); dressing.open() }
+
 // ---- the door ---------------------------------------------------------------------------------------
 const store = { get: (k: string) => { try { return localStorage.getItem(k) } catch { return null } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v) } catch {} } }
-const names = Object.entries(COLORS)
-const savedColor = store.get('color')
-const start = names.some(([, c]) => c === savedColor) ? savedColor! : names[Math.floor(Math.random() * names.length)][1]
+const dressing = wardrobe(savedOutfit())
 const nameField = h('input', { name: 'name', maxlength: '24', autocomplete: 'nickname', value: store.get('name') ?? '', required: true })
 const door = h('form', { class: 'card door' },
   h('h1', {}, 'SpatialDesk'),
@@ -194,14 +208,14 @@ const door = h('form', { class: 'card door' },
   DEMO && h('p', { class: 'note' }, 'This demo is yours alone and runs in your browser, real Python included. For company, full Linux terminals and smarter agents, ',
     h('button', { type: 'button', class: 'link', onclick: () => setup?.showModal() }, 'get your own server')),
   h('label', {}, 'Your name', nameField),
-  h('fieldset', {}, h('legend', {}, 'Your pin'), ...names.map(([n, c]) => h('label', { class: 'swatch', style: `--ink:${c}`, title: n }, h('input', { type: 'radio', name: 'color', value: c, checked: c === start, 'aria-label': n })))),
+  h('div', { class: 'yours' }, h('b', {}, 'Your pin'), dressing.el),
   h('button', { class: 'primary' }, DEMO ? 'Walk in' : `Walk into ${roomName}`))
 door.addEventListener('submit', (e) => {
   e.preventDefault()
   const data = new FormData(door)
-  me = { name: String(data.get('name')).trim() || 'Guest', color: String(data.get('color')) }
-  store.set('name', me.name); store.set('color', me.color)
-  awareness.setLocalStateField('user', { name: me.name, color: me.color, colorLight: me.color + '33' })
+  store.set('name', String(data.get('name')).trim())
+  dressing.save()
+  dress(String(data.get('name')).trim() || 'Guest')
   sound = room.sound = toys.sound = new Sound() // browsers only allow audio after a click like this one
   voice = new Voice(sound, net)
   net.introduce()
@@ -217,6 +231,7 @@ function refused() {
     h('p', {}, 'Its key is missing or out of date. Use the full link that the server prints when it starts, or ask whoever invited you for a new one.')))
 }
 document.body.append(door)
+dressing.open()
 nameField.focus()
 setTimeout(() => stage.polish(), 400)
 if (setup && new URLSearchParams(location.search).has('server')) setup.showModal()
@@ -246,6 +261,11 @@ function draw(now: number) {
   walked(0, stage.camera.position.x, stage.camera.position.z, controls.mode === 'walk')
   for (const [id, p] of pins) { walked(id, p.group.position.x, p.group.position.z, p.group.visible)
     p.level = voice?.place(id, p.group.position.x, p.group.position.z) ?? 0; p.update(dt, stage.camera.position) }
+  if (me) {
+    self.shown = controls.mode === 'above'
+    self.moveTo({ ...controls.pose, cursor: null })
+    self.update(dt, stage.camera.position)
+  }
   sound?.listen(stage.camera)
   if (me && now - sent > 32) {
     sent = now
@@ -256,4 +276,4 @@ function draw(now: number) {
 }
 setInterval(() => { ping.textContent = lost ? 'Offline' : net.ping ? `${Math.max(1, Math.round(net.ping))} ms` : '' }, 1000)
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { toys, settings, controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { self, toys, settings, controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }

@@ -5,7 +5,7 @@ export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whit
 export const NOTE_COLORS = { Yellow: '#f9dc6b', Pink: '#f6b3ab', Blue: '#aed3ec', Green: '#b9dfb4' }
 
 /** Small things to play with. They are not windows, and live in a map of their own. */
-export const TOYS = ['marble', 'ball', 'duck', 'car', 'rocket', 'top', 'die', 'xylophone', 'lantern', 'plant'] as const
+export const TOYS = ['marble', 'ball', 'duck', 'car', 'rocket', 'top', 'die', 'xylophone', 'lantern', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe', 'plant'] as const
 export type ToyKind = (typeof TOYS)[number]
 export const MAX_TOYS = 40
 
@@ -40,7 +40,23 @@ export interface Pose {
   /** Where this person's pointer touches the room, if anywhere. */
   cursor: [number, number, number] | null
 }
-export interface Peer { id: number; name: string; color: string; voice: boolean }
+/** Everything about a pin that its owner can choose, besides its colour. */
+export const LOOKS = {
+  shape: ['classic', 'ball', 'cube', 'star', 'gem', 'mushroom'],
+  hat: ['none', 'top hat', 'party hat', 'crown', 'propeller cap', 'cat ears', 'headphones', 'halo', 'flower', 'wizard hat'],
+  face: ['bright', 'happy', 'sleepy', 'glasses', 'cool', 'surprised', 'one eye'],
+  finish: ['glossy', 'matte', 'metal', 'stripes', 'dots', 'glitter'],
+} as const
+export type LookPart = keyof typeof LOOKS
+export type Look = Record<LookPart, string>
+/** Any input becomes a look that can be drawn; unknown parts fall back to the first choice. */
+export function tidyLook(raw: unknown): Look {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return Object.fromEntries(Object.entries(LOOKS).map(([k, v]) => [k, (v as readonly unknown[]).includes(r[k]) ? r[k] : v[0]])) as Look
+}
+export const COLOR_RE = /^#[0-9a-f]{6}$/i
+
+export interface Peer { id: number; name: string; color: string; voice: boolean; look: Look }
 
 // Poses go out ~30 times a second per person, so they are binary: 33 bytes up, 35 down.
 export const POSE_UP = 33
@@ -67,7 +83,7 @@ export function decodePose(buf: ArrayBuffer): { id: number; pose: Pose } | null 
 }
 
 export type ClientMsg =
-  | { t: 'me'; name: string; color: string; voice: boolean }
+  | { t: 'me'; name: string; color: string; voice: boolean; look: Look }
   | { t: 'signal'; to: number; data: unknown }
   | { t: 'ping'; at: number }
   | { t: 'ask'; win: string; text: string }

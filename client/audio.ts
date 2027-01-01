@@ -68,6 +68,20 @@ export class Sound {
   squeak(x: number, y: number, z: number) { this.tone(x, y, z, 'square', 620, 1150, 0.11, 0.07); this.tone(x, y, z, 'square', 1100, 560, 0.15, 0.06, 0.13) }
   /** A wooden bar, struck. */
   chime(x: number, y: number, z: number, f: number) { this.tone(x, y, z, 'sine', f, f * 0.998, 0.7, 0.32); this.tone(x, y, z, 'sine', f * 3.9, f * 3.88, 0.16, 0.09) }
+  private burst(x: number, y: number, z: number, cut: number, time: number, loud: number, near = 2) {
+    if (this.muted || this.ctx.state !== 'running') return
+    const t = this.ctx.currentTime, s = new AudioBufferSourceNode(this.ctx, { buffer: this.hiss() }), f = new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: cut }), g = new GainNode(this.ctx, { gain: loud }), p = this.panner(x, y, z, near)
+    f.frequency.exponentialRampToValueAtTime(cut * 0.15, t + time); g.gain.exponentialRampToValueAtTime(0.001, t + time)
+    s.connect(f).connect(g).connect(p)
+    s.onended = () => p.disconnect()
+    s.start(); s.stop(t + time)
+  }
+  boom(x: number, y: number, z: number) { this.burst(x, y, z, 1400, 0.9, 0.9, 7); this.tone(x, y, z, 'sine', 120, 38, 0.5, 0.5) }
+  drum(x: number, y: number, z: number) { for (const d of [0, 0.16]) { this.tone(x, y, z, 'sine', 190, 62, 0.32, 0.75, d) } this.burst(x, y, z, 2600, 0.09, 0.25) }
+  beeps(x: number, y: number, z: number) { [880, 1320, 990, 1760].forEach((f, i) => this.tone(x, y, z, 'square', f, f, 0.08, 0.05, i * 0.11)) }
+  warble(x: number, y: number, z: number) { for (let i = 0; i < 14; i++) this.tone(x, y, z, 'sine', i % 2 ? 620 + i * 22 : 420 + i * 22, i % 2 ? 420 + i * 22 : 620 + i * 22, 0.2, 0.09, i * 0.2) }
+  /** Pop goes the weasel, more or less. */
+  jingle(x: number, y: number, z: number) { [523, 523, 587, 587, 659, 784, 659, 523].forEach((f, i) => this.tone(x, y, z, 'triangle', f, f, 0.15, 0.16, i * 0.155)); this.tone(x, y, z, 'sawtooth', 180, 900, 0.22, 0.16, 1.3) }
   ratchet(x: number, y: number, z: number) { for (let i = 0; i < 9; i++) this.tone(x, y, z, 'square', 300 + i * 22, 240, 0.03, 0.05, i * 0.07) }
   roar(x: number, y: number, z: number) {
     if (this.muted || this.ctx.state !== 'running') return

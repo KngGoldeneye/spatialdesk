@@ -56,6 +56,12 @@ try {
   await ada.waitForFunction((x) => { const p = [...desk.pins.values()][0]; return p && p.name === 'Lin' && p.group.position.x > 0.3 }, x)
   pass('Ada sees Lin walk')
 
+  await lin.click('[aria-label="Change your pin"]')
+  for (let i = 0; i < 20 && (await lin.textContent('.closet [aria-label=Hat] output')) !== 'Crown'; i++) await lin.click('.closet [aria-label="Next hat"]')
+  await lin.click('.closet > button')
+  await ada.waitForFunction(() => [...desk.net.peers.values()][0].look.hat === 'crown' && [...desk.pins.values()][0].made.includes('crown'))
+  pass('Lin puts on a crown, and Ada sees it')
+
   await settle(ada)
   const [hx, hy] = await onScreen(ada, doc, 'handle'), [cx, cy] = await onScreen(ada, agent, 'clip')
   await ada.mouse.move(hx, hy); await ada.waitForTimeout(200)

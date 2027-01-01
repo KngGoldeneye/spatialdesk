@@ -7,6 +7,7 @@ import { canvasTexture } from './desk.ts'
 import { calm } from './dom.ts'
 import { doc } from './net.ts'
 import type { Stage } from './scene.ts'
+import { PICKS, TRICKS } from './toybox.ts'
 
 /**
  * Toys roll without a physics server. A push is written once, as a place and a velocity, and every
@@ -17,6 +18,8 @@ const toys = doc.getMap<Y.Map<any>>('toys')
 const KIND: Record<ToyKind, { r: number; go: number; drag: number }> = {
   marble: { r: 0.3, go: 1, drag: 1.1 }, ball: { r: 0.85, go: 1.35, drag: 0.8 }, duck: { r: 0.42, go: 0.45, drag: 1.1 }, car: { r: 0.3, go: 2.2, drag: 0.7 },
   rocket: { r: 0.3, go: 0.5, drag: 0.5 }, top: { r: 0.42, go: 0.25, drag: 0.4 }, die: { r: 0.34, go: 0.6, drag: 1.1 }, xylophone: { r: 0.5, go: 0, drag: 1 }, lantern: { r: 0.42, go: 0, drag: 1 }, plant: { r: 0.4, go: 0.12, drag: 1.1 },
+  drum: { r: 0.5, go: 0, drag: 1 }, robot: { r: 0.45, go: 0.75, drag: 0.5 }, ufo: { r: 0.6, go: 0, drag: 1 }, fireworks: { r: 0.5, go: 0, drag: 1 }, bubbles: { r: 0.4, go: 0, drag: 1 },
+  jackbox: { r: 0.45, go: 0, drag: 1 }, magicball: { r: 0.46, go: 0.3, drag: 1.2 }, snowglobe: { r: 0.5, go: 0, drag: 1 },
 }
 const FLIGHT = 6.5 // seconds from lift-off to landing
 const BARS = [523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5]
@@ -34,7 +37,8 @@ const MARBLES = ['#2f55a4', '#c2371f', '#25805f', '#8a5a9e', '#e09a1c']
 function build(kind: ToyKind, id: string): THREE.Object3D {
   const g = new THREE.Group(), put = (geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o }
   const r = KIND[kind].r
-  if (kind === 'marble') {
+  if (TRICKS[kind]) TRICKS[kind].build(g, put, id)
+  else if (kind === 'marble') {
     const c = MARBLES[parseInt(id, 16) % MARBLES.length || 0]
     const map = canvasTexture(256, 128, (q) => {
       q.fillStyle = '#eef3ef'; q.fillRect(0, 0, 256, 128)
@@ -121,7 +125,7 @@ function build(kind: ToyKind, id: string): THREE.Object3D {
       o.scale.set(0.5, 0.34, 1.1); o.rotation.set(-0.5 - ring * 0.25, -a + Math.PI / 2, 0, 'YXZ')
     }
   }
-  g.traverse((o) => { o.castShadow = o.receiveShadow = !o.userData.glow && !o.userData.flame; if (!o.userData.pool && !o.userData.halo) o.userData.toy = id })
+  g.traverse((o) => { o.castShadow = o.receiveShadow = !o.userData.glow && !o.userData.flame && !o.userData.unlit; o.userData.toy = id; if (o.userData.pool || o.userData.halo || o.userData.part === 'beam' || o.userData.part === 'answer' || o.userData.part === 'snow') o.raycast = () => {} }) // light cannot be touched
   return g
 }
 const FACES: [number, THREE.Vector3][] = [[1, new THREE.Vector3(0, 1, 0)], [6, new THREE.Vector3(0, -1, 0)], [2, new THREE.Vector3(0, 0, 1)], [5, new THREE.Vector3(0, 0, -1)], [3, new THREE.Vector3(1, 0, 0)], [4, new THREE.Vector3(-1, 0, 0)]]
@@ -159,7 +163,7 @@ export class Toys {
     }
     for (const [id, it] of this.items) if (toys.get(id) !== it.toy) {
       this.stage.scene.remove(it.obj)
-      it.obj.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material.map !== glowMap) o.material.map?.dispose(); o.material.dispose() } })
+      it.obj.traverse((o) => { o.userData.label?.dispose(); if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material.map !== glowMap) o.material.map?.dispose(); o.material.dispose() } })
       this.items.delete(id)
     }
   }
@@ -171,6 +175,12 @@ export class Toys {
     else if (kind === 'rocket') s?.roar(x, 0.5, z)
     else if (kind === 'car') s?.ratchet(x, 0.3, z)
     else if (kind === 'lantern') s?.chime(x, 0.5, z, 1318)
+    else if (kind === 'drum') s?.drum(x, 0.4, z)
+    else if (kind === 'robot') s?.beeps(x, 0.6, z)
+    else if (kind === 'ufo') s?.warble(x, 1.2, z)
+    else if (kind === 'jackbox') s?.jingle(x, 0.4, z)
+    else if (kind === 'magicball' || kind === 'snowglobe') s?.chime(x, 0.5, z, kind === 'snowglobe' ? 1568 : 392)
+    else if (kind === 'bubbles') s?.ratchet(x, 0.4, z)
     else s?.knock(x, 0.3, z, { marble: 2100, ball: 260, top: 1500 }[kind as string] ?? 700)
   }
 
@@ -191,7 +201,8 @@ export class Toys {
   push(id: string, vx: number, vz: number, bar?: number) {
     const it = this.items.get(id)
     if (!it) return
-    const w = KIND[it.kind].go, face = it.kind === 'xylophone' ? bar ?? Math.floor(Math.random() * 8) : it.kind === 'lantern' ? (num(it.toy.get('face')) + 1) % GLOWS.length : 1 + Math.floor(Math.random() * 6)
+    if (it.kind === 'fireworks' && it.t < 6.5) return // one show at a time
+    const w = KIND[it.kind].go, face = it.kind === 'xylophone' ? bar ?? Math.floor(Math.random() * 8) : it.kind === 'lantern' ? (num(it.toy.get('face')) + 1) % GLOWS.length : PICKS[it.kind] ? Math.floor(Math.random() * PICKS[it.kind]!) : 1 + Math.floor(Math.random() * 6)
     if (it.kind === 'rocket' && it.t < FLIGHT) return // already in the air
     if (it.kind === 'die') this.mine.add(id)
     doc.transact(() => { for (const [k, v] of Object.entries({ x: it.x, z: it.z, vx: vx * w, vz: vz * w, n: it.seen + 1, face })) it.toy.set(k, v) })
@@ -224,7 +235,38 @@ export class Toys {
   }
 
   private clock = 0
-  private smoke: { s: THREE.Sprite; age: number }[] = []
+  private smoke: { s: THREE.Sprite; age: number; life: number; float?: boolean }[] = []
+  private bursts: { p: THREE.Points; v: Float32Array; age: number }[] = []
+  private soap: THREE.Texture | null = null
+  private puff = (kind: 'bubble' | 'spark', x: number, y: number, z: number) => {
+    if (this.smoke.length > 160) return
+    const r = Math.random
+    if (kind === 'spark') {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW(), color: 0xffcf7a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
+      s.position.set(x, y, z); s.userData = { v: [0, -0.6, 0], size: [0.5, 0], glow: 0.9 }
+      this.smoke.push({ s, age: 0, life: 0.6 }); this.stage.scene.add(s)
+      return
+    }
+    this.soap ??= canvasTexture(128, 128, (g) => {
+      const c = g.createRadialGradient(64, 64, 40, 64, 64, 62); c.addColorStop(0, 'rgba(255,255,255,0)'); c.addColorStop(0.7, 'rgba(190,225,255,.28)'); c.addColorStop(0.9, 'rgba(255,190,235,.75)'); c.addColorStop(1, 'rgba(190,255,235,0)')
+      g.fillStyle = c; g.fillRect(0, 0, 128, 128); g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.ellipse(42, 38, 11, 6, -0.7, 0, 7); g.fill()
+    })
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soap, transparent: true, depthWrite: false })), size = 0.16 + r() * 0.42
+    s.position.set(x + (r() - 0.5) * 0.3, y, z + (r() - 0.5) * 0.3); s.userData = { v: [(r() - 0.5) * 1.1, 0.7 + r() * 0.6, (r() - 0.5) * 1.1], size: [size, size], glow: 1, sway: r() * 7 }
+    this.smoke.push({ s, age: 0, life: 4 + r() * 4, float: true }); this.stage.scene.add(s)
+  }
+  /** A shell going off. The same seed makes the same shape for everyone. */
+  private burst = (x: number, y: number, z: number, hue: number, seed: number) => {
+    const n = 130, v = new Float32Array(n * 3), g = new THREE.BufferGeometry()
+    let k = seed * 7919 + 13
+    const r = () => { k = (k * 16807) % 2147483647; return Math.abs(k) / 2147483647 }
+    for (let i = 0; i < n; i++) { const a = r() * Math.PI * 2, c = r() * 2 - 1, q = Math.sqrt(1 - c * c), sp = (seed % 3 ? 5.2 : 3 + (i % 2) * 3.4) * (0.9 + r() * 0.2); v.set([Math.cos(a) * q * sp, c * sp, Math.sin(a) * q * sp], i * 3) }
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3))
+    const p = new THREE.Points(g, new THREE.PointsMaterial({ map: GLOW(), color: new THREE.Color().setHSL(hue / 360, 0.9, 0.62), size: 0.55, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
+    p.position.set(x, y, z); p.frustumCulled = false
+    this.bursts.push({ p, v, age: 0 }); this.stage.scene.add(p)
+    this.stage.desk.splash(x, z, 1.6)
+  }
   /** Rumble, climb, turn over at the top, and come down on a tail of fire. Returns the height. */
   private fly(it: Item, t: number, dt: number, rest: number): number {
     const flame = it.obj.children.find((o) => o.userData.flame)!
@@ -237,17 +279,29 @@ export class Toys {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW(), color: h < 1.5 ? 0xffd9a8 : 0xdfe4e6, transparent: true, depthWrite: false }))
       s.position.set(it.x + (Math.random() - 0.5) * 0.4, Math.max(0.15, h - 0.5), it.z + (Math.random() - 0.5) * 0.4)
       s.userData.v = h < 1.5 ? [(Math.random() - 0.5) * 3, 0.3, (Math.random() - 0.5) * 3] : [(Math.random() - 0.5) * 0.5, -0.5, (Math.random() - 0.5) * 0.5]
-      this.smoke.push({ s, age: 0 }); this.stage.scene.add(s)
+      this.smoke.push({ s, age: 0, life: 1.7 }); this.stage.scene.add(s)
     }
     return rest + h
   }
   private drift(dt: number) {
     this.smoke = this.smoke.filter((p) => {
       p.age += dt
-      const k = p.age / 1.7, [x, y, z] = p.s.userData.v
+      const k = p.age / p.life, { v: [x, y, z], size, glow, sway } = p.s.userData
       if (k >= 1) { this.stage.scene.remove(p.s); p.s.material.dispose(); return false }
       p.s.position.x += x * dt; p.s.position.y += y * dt; p.s.position.z += z * dt
-      p.s.scale.setScalar(0.5 + k * 1.9); p.s.material.opacity = (1 - k) * 0.5
+      if (p.float) { p.s.position.x += Math.sin(p.age * 1.6 + sway) * dt * 0.35; p.s.scale.setScalar(size[0] * Math.min(1, p.age * 4) * (k > 0.97 ? 1.35 : 1)); p.s.material.opacity = k > 0.97 ? 0.4 : 1 }
+      else if (size) { p.s.scale.setScalar(size[0] + (size[1] - size[0]) * k); p.s.material.opacity = glow * (1 - k) }
+      else { p.s.scale.setScalar(0.5 + k * 1.9); p.s.material.opacity = (1 - k) * 0.5 }
+      return true
+    })
+    this.bursts = this.bursts.filter((b) => {
+      b.age += dt
+      if (b.age > 2.1) { this.stage.scene.remove(b.p); b.p.geometry.dispose(); (b.p.material as THREE.Material).dispose(); return false }
+      const pos = b.p.geometry.getAttribute('position') as THREE.BufferAttribute, k = (1 - Math.exp(-2.1 * b.age)) / 2.1, drop = b.age * b.age * 0.9
+      for (let i = 0; i < pos.count; i++) pos.setXYZ(i, b.v[i * 3] * k, b.v[i * 3 + 1] * k - drop, b.v[i * 3 + 2] * k)
+      pos.needsUpdate = true
+      const m = b.p.material as THREE.PointsMaterial, f = b.age / 2.1
+      m.opacity = f > 0.55 ? (1 - f) / 0.45 * (0.65 + Math.random() * 0.35) : 1
       return true
     })
   }
@@ -265,6 +319,12 @@ export class Toys {
       it.z = fold(num(toy.get('z')) + num(toy.get('vz')) * k, MAT.z - r)
       const dx = it.x - px, dz = it.z - pz, moved = Math.hypot(dx, dz)
       let y = r
+      const trick = TRICKS[kind]
+      if (trick) {
+        y = trick.move({ obj, t, dt, face: num(toy.get('face')), moved, dx, dz, x: it.x, z: it.z, clock: this.clock, evening: this.stage.evening, puff: this.puff, burst: this.burst, boom: (bx, by, bz) => this.sound?.boom(bx, by, bz) })
+        obj.position.set(it.x, y, it.z)
+        continue
+      }
       if (kind === 'marble' || kind === 'ball') { if (moved > 1e-5 && moved < 2) obj.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(dz / moved, 0, -dx / moved), moved / r)) }
       else if (kind === 'die') {
         y = r * 0.85

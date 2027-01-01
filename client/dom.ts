@@ -29,6 +29,7 @@ const PATHS: Record<string, string> = {
   sound: 'M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.500 6.500a8 8 0 0 1 0 11',
   soundoff: 'M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6',
   close: 'M6 6l12 12M18 6 6 18',
+  pin: 'M8 3h8l-1.500 4 .500 5 3.500 3H5.500L9 12l.500-5zM12 15v6',
   above: 'M4 16l8 4 8-4-8-4zM12 3v7M9 7l3 3 3-3',
 }
 export function icon(name: string) {

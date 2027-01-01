@@ -40,6 +40,17 @@ test('two people typing in the same place at once end up with the same text', as
   await until(() => ta.length === tb.length && ta.toString() === tb.toString() && ta.toString().split('def ')[0].match(/[ab]/g)!.length >= 80, 'convergence')
 })
 
+test('a pin looks the way its owner chose, and nonsense becomes a plain pin', async () => {
+  const [a, b] = [await desk.socket('/presence/looks'), await desk.socket('/presence/looks')]
+  const seen = (n: string) => until(() => { const m = b.got.filter((g) => typeof g === 'string' && g.includes(`"name":"${n}"`)).at(-1); return m && JSON.parse(m).peer }, n)
+  a.ws.send(JSON.stringify({ t: 'me', name: 'Fancy', color: '#12ab9f', look: { shape: 'gem', hat: 'crown', face: 'cool', finish: 'dots', extra: 1 } }))
+  expect(await seen('Fancy')).toMatchObject({ color: '#12ab9f', look: { shape: 'gem', hat: 'crown', face: 'cool', finish: 'dots' } })
+  a.ws.send(JSON.stringify({ t: 'me', name: 'Odd', color: 'url(x)', look: { shape: { a: 1 }, hat: '<b>', face: null } }))
+  expect(await seen('Odd')).toMatchObject({ color: '#d8432f', look: { shape: 'classic', hat: 'none', face: 'bright', finish: 'glossy' } })
+  a.ws.send(JSON.stringify({ t: 'me', name: 'Older', color: '#112233' }))
+  expect((await seen('Older')).look.shape).toBe('classic')
+})
+
 test('a pose reaches the other person well under 50 ms', async () => {
   const [a, b] = [await desk.socket('/presence/fast'), await desk.socket('/presence/fast')]
   a.ws.send(JSON.stringify({ t: 'me', name: 'A', color: '#112233' }))

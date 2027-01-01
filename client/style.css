@@ -116,8 +116,8 @@ small { color: var(--muted); display: block; }
 .popover form { margin: 4px 8px 8px; flex-wrap: nowrap; }
 .popover small { padding: 0 8px; }
 .popover input, .setup input { border: 1px solid #93a69c; border-radius: 5px; padding: 7px 9px; background: #fff; min-width: 0; width: 100%; font-weight: 400; }
-.toys .popover { top: auto; bottom: 74px; left: 50%; translate: -50% 0; width: 250px; display: flex; flex-wrap: wrap; gap: 6px; }
-.toys .popover button { border: 1px solid var(--edge); flex: 1 1 40%; padding: 8px; }
+.toys .popover { top: auto; bottom: 74px; left: 50%; translate: -50% 0; width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 190px); display: flex; flex-wrap: wrap; gap: 6px; }
+.toys .popover button { border: 1px solid var(--edge); flex: 1 1 30%; padding: 7px 6px; }
 .toys .popover p { margin: 4px 2px; font-size: 15px; color: var(--muted); }
 .ruler .toys summary { padding: 5px 13px 4px; display: grid; }
 .ruler .toys summary::after { display: none; }
@@ -147,17 +147,32 @@ small { color: var(--muted); display: block; }
 .card h1, .card h2 { font-weight: 600; margin: 0 0 6px; line-height: 1.1; }
 .card h1 { font-size: 38px; letter-spacing: -.01em; }
 .card h2 { font-size: 26px; margin-bottom: 14px; }
-.door { position: fixed; left: clamp(12px, 7vw, 110px); top: 50%; translate: 0 -50%; width: min(370px, calc(100vw - 24px)); display: grid; gap: 16px; }
+.door { position: fixed; left: clamp(12px, 7vw, 110px); top: 50%; translate: 0 -50%; width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 16px); overflow: auto; display: grid; gap: 14px; }
 .door p { margin: 0; }
 .door .note { background: #fbe9b4; border-radius: 5px; padding: 9px 12px; }
 .code { color: inherit; font-weight: 600; padding: 4px 10px; }
 .door label:not(.swatch) { display: grid; gap: 4px; font-weight: 600; }
 .door input[name=name] { border: 1px solid #93a69c; border-radius: 5px; padding: 9px 11px; background: #fff; font-weight: 400; }
-.door fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 8px; }
-.door legend { font-weight: 600; padding: 0 0 5px; }
-.swatch { width: 38px; height: 38px; border-radius: 50%; background: var(--ink); cursor: pointer; display: grid; }
-.swatch input { appearance: none; margin: 0; border-radius: 50%; cursor: pointer; }
-.swatch input:checked { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 6px #fff; }
+.yours { display: grid; gap: 6px; }
+.wardrobe { display: grid; grid-template-columns: 128px 1fr; gap: 12px; align-items: stretch; }
+.mirror { width: 100%; height: 100%; min-height: 200px; border-radius: 6px; background: radial-gradient(circle at 50% 38%, #e6f0ea, #a9c6b8); cursor: grab; touch-action: none; }
+.mirror:active { cursor: grabbing; }
+.drawers { display: grid; gap: 3px; align-content: center; min-width: 0; }
+.swatches { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; }
+.swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--ink); box-shadow: inset 0 0 0 1px #0000002b; }
+.swatch:hover { background: var(--ink); }
+.swatch[aria-pressed=true] { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px #26302e; }
+.swatches input[type=color] { width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+.swatches input[type=color]::-webkit-color-swatch-wrapper { padding: 7px; }
+.swatches input[type=color]::-webkit-color-swatch { border: 2px solid #fff; border-radius: 50%; }
+.drawer { display: grid; grid-template-columns: 46px 30px 1fr 30px; align-items: center; text-align: center; }
+.drawer span { text-align: left; color: var(--muted); font-size: 15px; }
+.drawer output { white-space: nowrap; font-weight: 600; }
+.drawer button { padding: 0 0 3px; height: 30px; font-size: 22px; line-height: 1; }
+.surprise { color: var(--blue); justify-self: start; padding: 2px 6px; margin-left: -6px; }
+.closet { width: min(480px, calc(100vw - 24px)); }
+.closet .wardrobe { grid-template-columns: 1fr 1.2fr; margin-bottom: 18px; }
+.closet .mirror { min-height: 260px; }
 dialog::backdrop { background: #12382f66; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 20px; margin: 0 0 20px; max-width: 460px; }
 dt { font-weight: 600; } dd { margin: 0; }

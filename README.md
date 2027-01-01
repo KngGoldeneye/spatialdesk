@@ -3,9 +3,12 @@
 A shared 3D workspace. You are the size of a pushpin, walking around on a cutting mat. Terminals,
 documents, whiteboards and web pages float in front of you, and they are all live. The agents are
 binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
+Dress your pin as you like.
 There are sticky notes, a shared timer, a city outside the window, a lamp for the evening, a cat, and a box of toys.
 
 ![The desk in the evening, lit by its lamp](docs/evening.jpg)
+
+![A few of the pins you can be](docs/pins.jpg)
 
 **[Walk around the demo](https://knggoldeneye.github.io/spatialdesk/)**. It runs entirely in your browser, with real Python: hand
 `average.py` to Owl and say "fix this", or ask for a drawing of an owl. Other people, full Linux terminals and agents

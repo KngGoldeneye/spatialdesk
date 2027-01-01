@@ -251,7 +251,9 @@ export class Controls {
 
   get pose() {
     const t = this.stage.camera.rotation
-    return { x: this.stage.camera.position.x, y: this.mode === 'above' ? EYE : this.stage.camera.position.y, z: this.stage.camera.position.z, yaw: t.y, pitch: t.x }
+    // Looking down from above, you are still standing where you were.
+    if (this.mode === 'above') return { x: this.pos.x, y: EYE, z: this.pos.z, yaw: this.yaw, pitch: 0 }
+    return { x: this.stage.camera.position.x, y: this.stage.camera.position.y, z: this.stage.camera.position.z, yaw: t.y, pitch: t.x }
   }
 
   update(dt: number) {

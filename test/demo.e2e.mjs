@@ -99,11 +99,11 @@ try {
   const toys = await page.evaluate(async () => {
     const t = desk.toys, run = (n) => { for (let i = 0; i < n; i++) t.update(0.05) }, out = {}
     t.clear()
-    for (const k of ['ball', 'car', 'rocket', 'top', 'xylophone', 'lantern', 'duck', 'plant']) { t.add(k, 0, 5); const [id, it] = [...t.items].at(-1); run(2)
+    for (const k of ['ball', 'car', 'rocket', 'top', 'xylophone', 'lantern', 'duck', 'plant', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe']) { t.add(k, 0, 5); const [id, it] = [...t.items].at(-1); run(2)
       t.push(id, 4, -3, 5); run(50); const mid = [it.obj.position.x, it.obj.position.y, it.obj.position.z]; run(200)
       out[k] = { mid, end: [it.obj.position.x, it.obj.position.y, it.obj.position.z], face: it.toy.get('face') }; t.remove(id) }
-    run(60)
-    return { out, left: t.items.size, smoke: t.smoke.length }
+    run(200)
+    return { out, left: t.items.size, smoke: t.smoke.length + t.bursts.length }
   })
   const { ball, car, rocket, xylophone, lantern } = toys.out
   assert.ok(rocket.mid[1] > 6 && rocket.end[1] < 0.5, `the rocket went ${rocket.mid[1]} up and ended at ${rocket.end[1]}`)
@@ -111,7 +111,27 @@ try {
   assert.deepEqual([xylophone.face, lantern.face, lantern.end[0]], [5, 2, 0])
   assert.deepEqual([toys.left, toys.smoke], [0, 0])
   for (const [k, t] of Object.entries(toys.out)) assert.ok(t.end.every(Number.isFinite), k)
-  pass('The rocket flies and lands, the car drives, and the xylophone plays the bar you hit')
+  assert.ok(Math.hypot(toys.out.robot.end[0], toys.out.robot.end[2] - 5) > 3, 'the robot should walk')
+  // A real tap, on a toy whose glow surrounds it.
+  const tap = await page.evaluate(() => {
+    const c = desk.controls, t = desk.toys; t.clear(); t.add('lantern', 0, 4); c.leave(); c.pos.set(0, 1.6, 7); c.yaw = 0; c.pitch = -0.35
+    for (let i = 0; i < 80; i++) { c.update(0.05); t.update(0.05) }
+    const v = [...t.items.values()][0].obj.position.clone().project(desk.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]
+  })
+  await page.mouse.click(tap[0], tap[1])
+  await page.waitForFunction(() => [...desk.toys.items.values()][0].toy.get('face') === 2)
+  pass('All the toys play their part, and tapping one works through its glow')
+
+  await page.click('[aria-label="Change your pin"]')
+  const before = await page.textContent('.closet [aria-label=Hat] output')
+  await page.click('.closet [aria-label="Next hat"]'); assert.notEqual(await page.textContent('.closet [aria-label=Hat] output'), before)
+  for (let i = 0; i < 12; i++) await page.click('.closet .surprise')
+  await page.evaluate(() => { const c = document.querySelector('.closet input[type=color]'); c.value = '#12ab9f'; c.dispatchEvent(new Event('input')) })
+  const worn = await page.textContent('.closet [aria-label=Shape] output')
+  await page.click('.closet > button'); await page.click('.ruler >> text=From above')
+  await page.waitForFunction(() => desk.self.group.visible)
+  await page.click('.ruler >> text=From above'); await page.waitForFunction(() => !desk.self.group.visible)
+  pass('You can restyle your pin, and see yourself from above')
 
   await page.click('.ruler >> text=Note'); await page.waitForTimeout(1500); await page.click('.note .cm-content'); await page.keyboard.type('Buy milk')
   await page.click('.back'); await page.click('.ruler >> text=Timer'); await page.waitForTimeout(1500)
@@ -135,6 +155,8 @@ try {
 
   await page.waitForTimeout(1200); await enter()
   assert.equal(await page.evaluate(() => [...desk.windows.values()].find((w) => w.get('type') === 'note').get('text').toString()), 'Buy milk')
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('pin')))
+  assert.deepEqual([kept.color, kept.look.shape], ['#12ab9f', worn.toLowerCase()])
   assert.match(await doc('average.py'), /len\(values\)/); assert.equal(await doc('note.md'), 'a  b\n')
   await page.waitForTimeout(500); await go('terminal'); await page.waitForTimeout(1500); await page.click('.terminal .screen'); await type('ls', 'made.txt')
   await page.click('.back'); await page.click('.top.right >> text=Help'); await Promise.all([page.waitForNavigation(), page.click('text=Start over')])

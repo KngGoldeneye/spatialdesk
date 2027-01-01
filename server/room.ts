@@ -6,7 +6,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { WebSocket } from 'ws'
-import { MAX_TOYS, NOTE_COLORS, onMat, POSE_DOWN, POSE_UP, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
+import { COLOR_RE, MAX_TOYS, NOTE_COLORS, onMat, POSE_DOWN, POSE_UP, tidyLook, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
 import { STARTER } from '../shared/starter.ts'
 import { config } from './config.ts'
 import { FileMirror } from './files.ts'
@@ -224,7 +224,7 @@ export class Room {
     while (!this.nextId || this.conns.has(this.nextId)) this.nextId = (this.nextId + 1) & 0xffff
     const id = this.nextId
     this.nextId = (id + 1) & 0xffff
-    const me: Conn = { ws, peer: { id, name: 'Guest', color: '#d8432f', voice: false }, joined: false, lastPose: null }
+    const me: Conn = { ws, peer: { id, name: 'Guest', color: '#d8432f', voice: false, look: tidyLook(null) }, joined: false, lastPose: null }
     this.conns.set(id, me)
     this.touch()
     const send = (c: Conn, m: ServerMsg) => { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(m)) }
@@ -251,9 +251,9 @@ export class Room {
       else if (m?.t === 'me') {
         me.joined = true
         me.peer = {
-          id, voice: !!m.voice,
+          id, voice: !!m.voice, look: tidyLook(m.look),
           name: String(m.name ?? '').trim().slice(0, 24) || 'Guest',
-          color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#d8432f',
+          color: COLOR_RE.test(m.color) ? m.color : '#d8432f',
         }
         for (const c of others()) send(c, { t: 'peer', peer: me.peer })
       } else if (m?.t === 'signal') {
