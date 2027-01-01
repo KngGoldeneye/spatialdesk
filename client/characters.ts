@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { Pose } from '../shared/protocol.ts'
+import { onMat, type Pose } from '../shared/protocol.ts'
 import { calm } from './dom.ts'
 import { ease, Label, turn } from './scene.ts'
 
@@ -26,7 +26,7 @@ const shadows = (o: THREE.Object3D) => o.traverse((c) => { if (c instanceof THRE
 export class Pin {
   group = new THREE.Group()
   private body = new THREE.Group()
-  private paint = new THREE.MeshStandardMaterial({ roughness: 0.3 })
+  private paint = new THREE.MeshPhysicalMaterial({ roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08 })
   private label = new Label('#d8432f', '#ffffff')
   private dot: THREE.Mesh
   private beam: THREE.Line
@@ -57,7 +57,8 @@ export class Pin {
     ;(this.beam.material as THREE.LineBasicMaterial).color.set(color)
     this.label.set(name, color)
   }
-  moveTo(p: Pose) {
+  moveTo(raw: Pose) {
+    const [x, z] = onMat(raw.x, raw.z, 0.3), p = { ...raw, x, z, y: Math.min(Math.max(raw.y, 0), 3) }
     if (!this.target) { this.group.position.set(p.x, 0, p.z); this.group.rotation.y = p.yaw + Math.PI }
     this.target = p
     this.group.visible = true
@@ -120,7 +121,7 @@ export class Clip {
   walking = false
 
   constructor(private scene: THREE.Scene, id: string) {
-    const paint = new THREE.MeshStandardMaterial({ color: COLORS[parseInt(id, 16) % COLORS.length || 0], roughness: 0.32 })
+    const paint = new THREE.MeshPhysicalMaterial({ color: COLORS[parseInt(id, 16) % COLORS.length || 0], roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 })
     this.body.add(new THREE.Mesh(CLIP_BODY, paint))
     for (const s of [-1, 1]) {
       const pivot = new THREE.Group()

@@ -1,15 +1,30 @@
 /** Wire formats and room vocabulary shared by the browser and the server. */
 
-export type WindowType = 'terminal' | 'document' | 'whiteboard' | 'browser' | 'agent'
-export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'whiteboard', 'browser', 'agent']
+export type WindowType = 'terminal' | 'document' | 'note' | 'whiteboard' | 'browser' | 'timer' | 'agent'
+export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whiteboard', 'browser', 'timer', 'agent']
+export const NOTE_COLORS = { Yellow: '#f9dc6b', Pink: '#f6b3ab', Blue: '#aed3ec', Green: '#b9dfb4' }
+
+/** Small things to play with. They are not windows, and live in a map of their own. */
+export const TOYS = ['marble', 'duck', 'die', 'plant'] as const
+export type ToyKind = (typeof TOYS)[number]
+export const MAX_TOYS = 40
+
+/** Half the width and depth of the cutting mat, in metres. Nobody and nothing goes past its edge. */
+export const MAT = { x: 20, z: 14 }
+export function onMat(x: number, z: number, margin = 1): [number, number] {
+  const fit = (v: number, half: number) => Math.min(half - margin, Math.max(margin - half, v))
+  return [fit(x, MAT.x), fit(z, MAT.z)]
+}
 
 /** Size of each window's face in CSS pixels. 1 metre in the room = PX_PER_M pixels. */
 export const PX_PER_M = 400
 export const FACE: Record<WindowType, [number, number]> = {
   terminal: [860, 540],
   document: [720, 640],
+  note: [340, 340],
   whiteboard: [960, 600],
   browser: [1024, 680],
+  timer: [360, 290],
   agent: [440, 600],
 }
 export const WHITEBOARD_HEADER = 44

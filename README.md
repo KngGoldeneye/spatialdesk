@@ -3,8 +3,9 @@
 A shared 3D workspace. You are the size of a pushpin, walking around on a cutting mat. Terminals,
 documents, whiteboards and web pages float in front of you, and they are all live. The agents are
 binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
+There are sticky notes, a shared timer, a lamp for the evening, and toys to kick about.
 
-![The room, just after an agent fixed a script](docs/room.png)
+![The desk in the evening, lit by its lamp](docs/evening.jpg)
 
 **[Walk around the demo](https://knggoldeneye.github.io/spatialdesk/)**. It runs entirely in your browser, with real Python: hand
 `average.py` to Owl and say "fix this", or ask for a drawing of an owl. Other people, full Linux terminals and agents
@@ -25,6 +26,11 @@ This runs everything, terminals included, on a machine GitHub lends you. Nothing
 It counts against your GitHub account's Codespaces allowance and stops when idle; rooms are kept until you delete the codespace.
 
 ## Keep one always on
+
+**The easy way:** open the [setup page](https://knggoldeneye.github.io/spatialdesk/?server). It writes a short script for you to paste
+into the "User data" box when you create a server at any hosting company, then tells you when your room is ready. No terminal needed.
+
+**By hand:**
 
 Rent any small Ubuntu 24.04 or Debian 12 server (2 GB of memory is a sensible start; each busy terminal can use up to 512 MB) that
 serves nothing else. Allow ports 80 and 443 in the provider's firewall, connect to it, and run:
@@ -139,6 +145,7 @@ GitHub runs all the tests on every push to `main` and every pull request. If the
 - Many websites refuse to be embedded, so web page windows stay blank for them.
 - Voice connects everyone to everyone, which suits about six people, and has no TURN relay for strict networks.
 - Agents read whiteboards as pen coordinates, not as a picture, so they are poor at recognising drawings.
+- Timers compare each computer's own clock, so they can differ by as much as those clocks do.
 - No VR: headsets cannot show live HTML inside a WebGL scene.
 
 ## License

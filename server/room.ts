@@ -6,7 +6,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { WebSocket } from 'ws'
-import { POSE_DOWN, POSE_UP, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
+import { MAX_TOYS, NOTE_COLORS, onMat, POSE_DOWN, POSE_UP, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
 import { STARTER } from '../shared/starter.ts'
 import { config } from './config.ts'
 import { FileMirror } from './files.ts'
@@ -24,6 +24,7 @@ interface Conn { ws: WebSocket; peer: Peer; joined: boolean; lastPose: Buffer | 
 export class Room {
   readonly doc = new Y.Doc()
   readonly windows = this.doc.getMap<Win>('windows')
+  readonly toys = this.doc.getMap<Y.Map<any>>('toys')
   readonly files: FileMirror
   private awareness = new awarenessProtocol.Awareness(this.doc)
   private syncers = new Map<WebSocket, Set<number>>()
@@ -64,6 +65,8 @@ export class Room {
     })
     this.windows.observeDeep((events) => this.tidy(events))
     this.tidy()
+    this.toys.observeDeep(() => this.tidyToys())
+    this.tidyToys()
     this.windows.observe(() => {
       for (const [id, t] of this.terminals) if (!this.windows.has(id)) { t.close('gone'); this.terminals.delete(id) }
     })
@@ -79,13 +82,30 @@ export class Room {
       if (!(w instanceof Y.Map) || !WINDOW_TYPES.includes(w.get('type')) || typeof w.get('title') !== 'string') return true
       if (!['x', 'y', 'z', 'ry'].every((k) => num(w.get(k)))) return true
       switch (w.get('type') as WindowType) {
-        case 'document': return !(w.get('text') instanceof Y.Text)
+        case 'note': case 'document': return !(w.get('text') instanceof Y.Text)
         case 'whiteboard': return !(w.get('strokes') instanceof Y.Array)
         case 'agent': return !(w.get('messages') instanceof Y.Array && w.get('holding') instanceof Y.Map)
         default: return false
       }
     })
-    if (bad.length) this.doc.transact(() => { for (const id of bad) this.windows.delete(id) })
+    const stray = [...ids].flatMap((id) => {
+      const w = bad.includes(id) ? undefined : this.windows.get(id)
+      if (!w) return []
+      const [x, z] = onMat(w.get('x'), w.get('z'))
+      return x === w.get('x') && z === w.get('z') ? [] : [{ w, x, z }]
+    })
+    if (bad.length || stray.length) this.doc.transact(() => {
+      for (const id of bad) this.windows.delete(id)
+      for (const { w, x, z } of stray) { w.set('x', x); w.set('z', z) } // back onto the mat
+    })
+  }
+
+  private tidyToys() {
+    const bad = [...this.toys.keys()].filter((id, i) => {
+      const t = this.toys.get(id) as Y.Map<any>
+      return i >= MAX_TOYS || !(t instanceof Y.Map) || !TOYS.includes(t.get('kind')) || !['x', 'z', 'vx', 'vz', 'n'].every((k) => Number.isFinite(t.get(k)) && Math.abs(t.get(k)) < 1e6)
+    })
+    if (bad.length) this.doc.transact(() => { for (const id of bad) this.toys.delete(id) })
   }
 
   private seed() {
@@ -94,13 +114,16 @@ export class Room {
     })
   }
 
-  addWindow(type: WindowType, o: { x: number; z: number; ry: number; title?: string; text?: string; by?: string }): string {
+  addWindow(type: WindowType, o: { x: number; z: number; ry: number; title?: string; text?: string; by?: string; color?: string }): string {
+    ;[o.x, o.z] = onMat(o.x, o.z)
     const id = crypto.randomUUID().slice(0, 8)
     const w: Win = new Y.Map()
     const used = new Set([...this.windows.values()].map((v) => v.get('title')))
     const title = o.title ?? (type === 'agent' ? CLIP_NAMES.find((n) => !used.has(n)) ?? 'Clip' : type)
     for (const [k, v] of Object.entries({ type, title, x: o.x, y: windowY(type), z: o.z, ry: o.ry, createdAt: Date.now() + this.windows.size, by: o.by ?? '' })) w.set(k, v)
-    if (type === 'document') w.set('text', new Y.Text(o.text ?? ''))
+    if (type === 'document' || type === 'note') w.set('text', new Y.Text(o.text ?? ''))
+    if (type === 'note') w.set('color', o.color ?? NOTE_COLORS.Yellow)
+    if (type === 'timer') { w.set('ends', 0); w.set('left', 300_000) }
     if (type === 'whiteboard') w.set('strokes', new Y.Array())
     if (type === 'browser') w.set('url', '')
     if (type === 'agent') { w.set('messages', new Y.Array()); w.set('holding', new Y.Map()); w.set('status', 'idle'); w.set('at', null) }
@@ -112,7 +135,7 @@ export class Room {
   spotBeside(id: string): { x: number; z: number; ry: number } {
     const w = this.windows.get(id)
     const [x, z, ry] = [w?.get('x') ?? 0, w?.get('z') ?? 0, w?.get('ry') ?? 0]
-    const free = (px: number, pz: number) => [...this.windows.values()].every((v) => Math.hypot(v.get('x') - px, v.get('z') - pz) > 1.7)
+    const free = (px: number, pz: number) => onMat(px, pz).join() === [px, pz].join() && [...this.windows.values()].every((v) => Math.hypot(v.get('x') - px, v.get('z') - pz) > 1.7)
     for (let step = 1; step < 12; step++) for (const side of [-1, 1]) {
       const px = x + Math.cos(ry) * side * step * 2.3, pz = z - Math.sin(ry) * side * step * 2.3
       if (free(px, pz)) return { x: px, z: pz, ry }

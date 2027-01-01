@@ -16,6 +16,11 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
 const PATHS: Record<string, string> = {
   terminal: 'M3 5h18v14H3zM7 9l3 3-3 3M12 15h5',
   document: 'M6 3h9l4 4v14H6zM9 11h7M9 14h7M9 17h4',
+  note: 'M4 4h16v10l-6 6H4zM14 20v-6h6M8 9h8',
+  timer: 'M12 6a7.500 7.500 0 1 0 .01 0zM12 10v4l2.500 2M9.500 3h5M12 3v3',
+  toys: 'M12 3a9 9 0 1 0 .01 0zM4 9c5 1 9 5 10 11.500M9 3.600c1 5 5 9 11.500 10',
+  sun: 'M12 8a4 4 0 1 0 .01 0zM12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M5 5l1.700 1.700M17.300 17.300 19 19M19 5l-1.700 1.700M6.700 17.300 5 19',
+  moon: 'M19.500 14.500A8 8 0 1 1 9.500 4.500a6.500 6.500 0 0 0 10 10z',
   whiteboard: 'M3 4h18v13H3zM7 13c2-5 4 1 6-3s3 0 4 0M9 21l1-4M15 21l-1-4',
   browser: 'M3 5h18v14H3zM3 9h18M6 7h.01M9 7h.01',
   agent: 'M4 20h16L14 9h-4zM10 9 6 3M14 9l4-6M10 15h.01M14 15h.01',

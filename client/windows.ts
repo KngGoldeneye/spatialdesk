@@ -2,10 +2,12 @@ import * as THREE from 'three'
 import { CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import * as Y from 'yjs'
-import { FACE, PX_PER_M, windowY, type WindowType } from '../shared/protocol.ts'
+import { FACE, NOTE_COLORS, onMat, PX_PER_M, windowY, type WindowType } from '../shared/protocol.ts'
 import { Clip } from './characters.ts'
-import { h, icon, toast } from './dom.ts'
+import { calm, h, icon, toast } from './dom.ts'
 import { awareness, doc, windows, type Win } from './net.ts'
+import { notePanel } from './panels/note.ts'
+import { timerPanel } from './panels/timer.ts'
 import { ease, holeMaterial, turn, type Stage } from './scene.ts'
 import type { Sound } from './audio.ts'
 import { agentPanel } from './panels/agent.ts'
@@ -17,12 +19,12 @@ import { whiteboardPanel } from './panels/whiteboard.ts'
 export interface Panel { body: HTMLElement; tools?: (HTMLElement | null)[]; title?: HTMLElement; focus?: () => void; dispose?: () => void; type?: (s: string) => boolean }
 export interface PanelContext { id: string; win: Win; room: Room }
 
-const PANELS: Record<WindowType, (c: PanelContext) => Panel> = { terminal: terminalPanel, document: documentPanel, whiteboard: whiteboardPanel, browser: browserPanel, agent: agentPanel }
-const CASE: Record<WindowType, number> = { terminal: 0x26302e, document: 0xf3f4ef, whiteboard: 0xb4bfbf, browser: 0x2f55a4, agent: 0xf3cf57 }
-const hole = holeMaterial()
+const PANELS: Record<WindowType, (c: PanelContext) => Panel> = { terminal: terminalPanel, document: documentPanel, whiteboard: whiteboardPanel, browser: browserPanel, note: notePanel, timer: timerPanel, agent: agentPanel }
+const CASE: Record<WindowType, number> = { terminal: 0x26302e, document: 0xf3f4ef, whiteboard: 0xb4bfbf, browser: 0x2f55a4, note: 0xf3e3a0, timer: 0xc2371f, agent: 0xf3cf57 }
+const screen = holeMaterial(false), paper = holeMaterial(true)
 const handleGeo = new THREE.CapsuleGeometry(0.035, 0.5, 6, 16).rotateZ(Math.PI / 2)
 
-interface Item { win: Win; group: THREE.Group; css: CSS3DObject; panel: Panel; handle: THREE.Mesh; off: () => void }
+interface Item { grown: number; shake: number; win: Win; group: THREE.Group; css: CSS3DObject; panel: Panel; handle: THREE.Mesh; off: () => void }
 
 /** Every window in the room, kept in step with the shared document. */
 export class Room {
@@ -38,13 +40,27 @@ export class Room {
   private offered: string | null = null
   private undo = new Y.UndoManager(windows, { trackedOrigins: new Set(['close']), captureTimeout: 0 })
 
+  /** Windows already in the room are simply there. Later ones pop up. */
+  private settled = false
   constructor(private stage: Stage) {
     windows.observe(() => this.sync())
     this.sync()
+    setTimeout(() => { this.settled = true }, 2500)
+  }
+  /** A timer has run out. */
+  ring(id: string) {
+    const it = this.items.get(id)
+    if (!it) return
+    it.shake = 1.4
+    const p = it.group.position
+    this.sound?.bell(p.x, p.y, p.z)
   }
 
   get(id: string) { return windows.get(id) }
-  clear(x: number, z: number) { return [...windows.values()].every((w) => Math.hypot(w.get('x') - x, w.get('z') - z) > 1.9) }
+  clear(x: number, z: number) {
+    const [fx, fz] = onMat(x, z)
+    return fx === x && fz === z && this.stage.desk.solids.every((s) => Math.hypot(s.x - x, s.z - z) > s.r + 1) && [...windows.values()].every((w) => Math.hypot(w.get('x') - x, w.get('z') - z) > 1.9)
+  }
 
   private sync() {
     for (const [id, win] of windows) {
@@ -70,13 +86,13 @@ export class Room {
 
     const [mw, mh] = [w / PX_PER_M, hgt / PX_PER_M]
     const group = new THREE.Group()
-    const cover = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), hole)
+    const cover = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), type === 'terminal' || type === 'browser' ? screen : paper)
     cover.userData.face = id
-    const thick = type === 'document' || type === 'agent' ? 0.03 : 0.07
-    const slab = new THREE.Mesh(new RoundedBoxGeometry(mw + 0.05, mh + 0.05, thick, 4, 0.014), new THREE.MeshStandardMaterial({ color: CASE[type], roughness: 0.55 }))
+    const thick = type === 'document' || type === 'agent' || type === 'note' ? 0.03 : 0.07
+    const slab = new THREE.Mesh(new RoundedBoxGeometry(mw + 0.05, mh + 0.05, thick, 4, 0.014), new THREE.MeshPhysicalMaterial({ color: CASE[type], roughness: 0.4, clearcoat: type === 'document' || type === 'note' ? 0 : 0.8, clearcoatRoughness: 0.2 }))
     slab.position.z = -thick / 2 - 0.002
     slab.castShadow = true
-    const handle = new THREE.Mesh(handleGeo, new THREE.MeshStandardMaterial({ color: 0xefb02e, roughness: 0.4 }))
+    const handle = new THREE.Mesh(handleGeo, new THREE.MeshPhysicalMaterial({ color: 0xefa91e, roughness: 0.3, clearcoat: 1 }))
     handle.position.y = -mh / 2 - 0.12
     handle.castShadow = true
     handle.userData.handle = id
@@ -97,7 +113,7 @@ export class Room {
       this.changed()
     }
     win.observeDeep(onChange as any)
-    this.items.set(id, { win, group, css, panel, handle, off: () => win.unobserveDeep(onChange as any) })
+    this.items.set(id, { grown: this.settled ? 0 : 1, shake: 0, win, group, css, panel, handle, off: () => win.unobserveDeep(onChange as any) })
     if (type === 'agent') this.clips.set(id, new Clip(this.stage.scene, id))
   }
 
@@ -108,7 +124,7 @@ export class Room {
     this.stage.scene.remove(it.group)
     this.stage.cssScene.remove(it.css)
     it.css.element.remove()
-    it.group.traverse((o) => { if (o instanceof THREE.Mesh) { if (o.geometry !== handleGeo) o.geometry.dispose(); if (o.material !== hole) o.material.dispose() } })
+    it.group.traverse((o) => { if (o instanceof THREE.Mesh) { if (o.geometry !== handleGeo) o.geometry.dispose(); if (o.material !== screen && o.material !== paper) o.material.dispose() } })
     this.items.delete(id)
     this.clips.get(id)?.dispose()
     this.clips.delete(id)
@@ -118,10 +134,12 @@ export class Room {
     const id = crypto.randomUUID().slice(0, 8)
     const used = new Set([...windows.values()].map((w) => w.get('title')))
     const names = ['Owl', 'Gem', 'Regal', 'Banjo', 'Eureka', 'Ideal', 'Niagara', 'Rinklip']
-    const title = { terminal: 'Terminal', document: 'untitled.md', whiteboard: 'Whiteboard', browser: 'Web page', agent: names.find((n) => !used.has(n)) ?? 'Clip' }[type]
+    const title = { terminal: 'Terminal', document: 'untitled.md', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', browser: 'Web page', agent: names.find((n) => !used.has(n)) ?? 'Clip' }[type]
     const w: Win = new Y.Map()
     const fields: Record<string, unknown> = { type, title, ...at, y: windowY(type), createdAt: Date.now(), by: awareness.getLocalState()?.user?.name ?? '' }
-    if (type === 'document') fields.text = new Y.Text()
+    if (type === 'document' || type === 'note') fields.text = new Y.Text()
+    if (type === 'note') fields.color = Object.values(NOTE_COLORS)[windows.size % 4]
+    if (type === 'timer') Object.assign(fields, { ends: 0, left: 5 * 60_000 })
     if (type === 'whiteboard') fields.strokes = new Y.Array()
     if (type === 'browser') fields.url = ''
     if (type === 'agent') Object.assign(fields, { messages: new Y.Array(), holding: new Y.Map(), status: 'idle', at: null })
@@ -143,6 +161,7 @@ export class Room {
   move(id: string, x: number, z: number, ry: number) {
     const it = this.items.get(id)
     if (!it) return
+    ;[x, z] = onMat(x, z)
     it.group.position.x = x; it.group.position.z = z; it.group.rotation.y = ry
     this.waiting = [id, x, z, ry]
     if (performance.now() - this.lastMove > 33) this.settle(id)
@@ -201,6 +220,11 @@ export class Room {
         group.position.z += (win.get('z') - group.position.z) * k
         group.rotation.y = turn(group.rotation.y, win.get('ry'), k)
       }
+      if (it.grown < 1) it.grown = calm ? 1 : Math.min(1, it.grown + dt * 2.6)
+      it.shake = Math.max(0, it.shake - dt)
+      const u = it.grown - 1, pop = it.grown === 1 ? 1 : Math.max(0.01, 1 + 2.7 * u ** 3 + 1.7 * u ** 2) // a little overshoot
+      group.scale.setScalar(pop); css.scale.setScalar(pop)
+      group.rotation.z = calm ? 0 : Math.sin(it.shake * 46) * Math.min(it.shake, 1) * 0.045
       css.position.copy(group.position).multiplyScalar(PX_PER_M); css.rotation.copy(group.rotation)
     }
     for (const [id, clip] of this.clips) {

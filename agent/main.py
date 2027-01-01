@@ -55,6 +55,8 @@ TOOLS = [
     _tool("write_document", "Replace a document's entire text.", ["document", "content"], document=_DOC, content=_S),
     _tool("create_document", "Put a new document in the room. It is also saved as /workspace/<name>.",
           ["name", "content"], name={"type": "string", "description": "File name such as notes.md"}, content=_S),
+    _tool("add_note", "Stick a short note in the room, 600 characters at most.", ["text"], text=_S,
+          color={"type": "string", "enum": ["Yellow", "Pink", "Blue", "Green"]}),
     _tool("run_command", "Type a bash command into a terminal window and wait for its output. The working directory is "
           "/workspace, which holds every document in the room. The sandbox usually has no network.",
           ["command"], command=_S, terminal={"type": "string", "description": "Terminal id. Leave out to use the one handed to you, or the nearest."},
@@ -80,6 +82,7 @@ def label(name, args):
         "edit_document": f"Edited {doc}",
         "write_document": f"Rewrote {doc}",
         "create_document": f"Created {a.get('name', 'a document')}",
+        "add_note": "Left a note",
         "run_command": f"$ {a.get('command', '')}",
         "read_whiteboard": f"Looked at {a.get('whiteboard', '')}",
         "draw": f"Drew on {a.get('whiteboard', '')}",
@@ -128,7 +131,7 @@ class Task:
         held = [w for w in self.room if w["handed_to_you"]]
         return (
             f"You are {self.name}, a binder clip who works alongside people in SpatialDesk, a shared 3D room. "
-            "Windows float in the room: documents, terminals, whiteboards and web pages. Everyone sees what you type, live.\n"
+            "Windows float in the room: documents, notes, terminals, whiteboards, timers and web pages. Everyone sees what you type, live.\n"
             f"{self.by} is talking to you. When they say \"this\", they mean what they handed you.\n"
             f"Handed to you: {json.dumps(held) if held else 'nothing yet'}\n"
             f"Everything in the room: {json.dumps(self.room)}\n\n"

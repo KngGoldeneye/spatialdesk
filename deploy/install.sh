@@ -18,11 +18,14 @@ as_app() { sudo -u spatialdesk -H env PATH="$NODE/bin:$PATH" "$@"; }
 install_packages() {
   say 'Installing system packages'
   export DEBIAN_FRONTEND=noninteractive
+  # A brand new server is often busy updating itself. Wait for it.
+  echo 'DPkg::Lock::Timeout "600";' >/etc/apt/apt.conf.d/80spatialdesk
   # Caddy's package ships a sample site. Remember whether a real one was here before us.
   if [ -f "$CADDY" ] && ! grep -qF "$MARK" "$CADDY" && ! grep -q 'root \* /usr/share/caddy' "$CADDY"; then
     die "$CADDY already serves something else on this machine. Use a server of its own for SpatialDesk."
   fi
   apt-get update -q
+  swap_if_small
   apt-get install -yq --no-install-recommends ca-certificates curl git sudo xz-utils python3 make g++ caddy
   if ! command -v docker >/dev/null; then
     # Newer releases split the command line tool and the builder into packages of their own.
@@ -31,6 +34,15 @@ install_packages() {
     apt-get install -yq --no-install-recommends "${wanted[@]}"
   fi
   systemctl enable --now docker
+}
+
+# Building needs more memory than the smallest servers have.
+swap_if_small() {
+  [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 1900000 ] && [ -z "$(swapon --show --noheadings)" ] && [ ! -e /swapfile ] || return 0
+  say 'Adding 2 GB of swap, because this server is small on memory'
+  if fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile; then
+    echo '/swapfile none swap sw 0 0' >>/etc/fstab
+  else rm -f /swapfile; fi
 }
 
 install_node() {
@@ -89,6 +101,14 @@ SPATIALDESK_DATA=$DATA
 #AGENT_PROVIDER=anthropic
 #ANTHROPIC_API_KEY=
 EOF
+    # Set up ahead of time, by the setup page or by hand.
+    if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+      sed -i "s/^#AGENT_PROVIDER/AGENT_PROVIDER/; s/^#ANTHROPIC_API_KEY=.*/ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY/" "$CONF"
+    fi
+    if [ -n "${SPATIALDESK_KEY:-}" ]; then
+      install -o spatialdesk -g spatialdesk -m 600 /dev/null "$DATA/access-key"
+      printf '%s' "$SPATIALDESK_KEY" >"$DATA/access-key"
+    fi
   fi
   cat >/etc/systemd/system/spatialdesk.service <<EOF
 [Unit]
@@ -162,6 +182,9 @@ start() {
 
 main() {
   [ "$(id -u)" = 0 ] || die 'Run this with sudo.'
+  [[ ${SPATIALDESK_KEY:-} =~ ^([A-Za-z0-9_-]{20,64})?$ ]] || die 'SPATIALDESK_KEY must be 20 to 64 letters, numbers, dashes or underscores.'
+  [[ ${ANTHROPIC_API_KEY:-} =~ ^[A-Za-z0-9_-]*$ ]] || die 'ANTHROPIC_API_KEY has characters that do not belong in a key.'
+  export HOME=${HOME:-/root} # start-up scripts run without one
   command -v apt-get >/dev/null && [ -d /run/systemd/system ] || die 'This needs Ubuntu 24.04+ or Debian 12+.'
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
   install_packages

@@ -54,6 +54,21 @@ export class Sound {
     o.onended = () => p.disconnect()
     o.start(); o.stop(t + 0.15)
   }
+  private tone(x: number, y: number, z: number, type: OscillatorType, from: number, to: number, time: number, loud: number, after = 0) {
+    if (this.muted || this.ctx.state !== 'running') return
+    const t = this.ctx.currentTime + after
+    const o = new OscillatorNode(this.ctx, { type, frequency: from }), g = new GainNode(this.ctx, { gain: 0 }), p = this.panner(x, y, z, 1.6)
+    o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + time)
+    g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.001, t + time)
+    o.connect(g).connect(p)
+    o.onended = () => p.disconnect()
+    o.start(t); o.stop(t + time + 0.02)
+  }
+  knock(x: number, y: number, z: number, pitch: number) { this.tone(x, y, z, 'sine', pitch, pitch * 0.7, 0.09, 0.3) }
+  squeak(x: number, y: number, z: number) { this.tone(x, y, z, 'square', 620, 1150, 0.11, 0.07); this.tone(x, y, z, 'square', 1100, 560, 0.15, 0.06, 0.13) }
+  /** A small bell, three times. */
+  bell(x: number, y: number, z: number) { for (let i = 0; i < 3; i++) for (const f of [1046, 1568, 2637]) this.tone(x, y, z, 'sine', f, f * 0.997, 0.9, 0.13, i * 0.42) }
+
   /** A working agent murmurs to itself, so you can hear which one is busy. */
   hum(id: string, on: boolean, x: number, z: number) {
     let h = this.hums.get(id)

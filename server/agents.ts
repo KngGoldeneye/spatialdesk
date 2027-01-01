@@ -3,7 +3,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import * as Y from 'yjs'
 import { config } from './config.ts'
-import { FACE, WHITEBOARD_HEADER, WHITEBOARD_INKS } from '../shared/protocol.ts'
+import { FACE, NOTE_COLORS, WHITEBOARD_HEADER, WHITEBOARD_INKS } from '../shared/protocol.ts'
 import { applyDiff, sharedEnds, splits } from './files.ts'
 import type { Room } from './room.ts'
 
@@ -106,6 +106,7 @@ function describe(room: Room, agentId: string) {
   const held: Y.Map<any> | undefined = room.windows.get(agentId)?.get('holding')
   return [...room.windows.entries()].filter(([id]) => id !== agentId).map(([id, w]) => ({
     id, type: w.get('type'), title: w.get('title'), handed_to_you: !!held?.has(id),
+    ...(w.get('type') === 'note' && { text: clip(w.get('text').toString(), 600) }),
     ...(w.get('type') === 'browser' && { url: w.get('url') }),
   }))
 }
@@ -206,6 +207,19 @@ const tools: Record<string, (job: Job, a: Args) => Promise<unknown> | unknown> =
     return { document: id, name: w.get('title') }
   },
 
+  async add_note(job, a) {
+    const content = str(a, 'text')
+    if (content.length > 600) throw new Error('A note holds 600 characters at most. Use create_document for more.')
+    if (job.room.windows.size >= 60) throw new Error('The room is full. Close some windows first.')
+    const color = NOTE_COLORS[(a.color ?? 'Yellow') as keyof typeof NOTE_COLORS]
+    if (!color) throw new Error(`"color" must be one of ${Object.keys(NOTE_COLORS).join(', ')}`)
+    const id = job.room.addWindow('note', { ...job.room.spotBeside(job.agent), title: 'Note', color, by: agentWin(job.room, job.agent)?.get('title') })
+    goTo(job, id, 'writing')
+    await sleep(500)
+    await typeInto(job, job.room.windows.get(id)!.get('text'), 0, 0, content)
+    return { note: id }
+  },
+
   async run_command(job, a) {
     const command = str(a, 'command')
     let id: string
@@ -270,7 +284,7 @@ const tools: Record<string, (job: Job, a: Args) => Promise<unknown> | unknown> =
   /** Everything with words in it, for the Python side to index and search. */
   corpus: (job) => [...job.room.windows.entries()].flatMap(([id, w]) => {
     const type = w.get('type')
-    const text = type === 'document' ? w.get('text').toString() : type === 'terminal' ? job.room.terminal(id)?.text(500) ?? '' : ''
+    const text = type === 'document' || type === 'note' ? w.get('text').toString() : type === 'terminal' ? job.room.terminal(id)?.text(500) ?? '' : ''
     return text.trim() ? [{ id, type, title: w.get('title'), text: text.slice(0, 200_000) }] : []
   }),
 }

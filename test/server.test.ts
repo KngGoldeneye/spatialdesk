@@ -130,6 +130,18 @@ test('malformed windows are removed, so they cannot break the room for others', 
   await until(() => r.windows.size === before - 1, 'clean-up')
 })
 
+test('nothing leaves the mat, and broken or endless toys are put away', async () => {
+  const r = await desk.join('edge'), [, w] = r.find('terminal')
+  r.doc.transact(() => { w.set('x', 5000); w.set('z', -90) })
+  await until(() => w.get('x') === 19 && w.get('z') === -13, 'the window to come back')
+  const toys = r.doc.getMap<Y.Map<any>>('toys')
+  const toy = (o: object) => new Y.Map(Object.entries({ kind: 'duck', x: 0, z: 0, vx: 0, vz: 0, n: 0, ...o }))
+  r.doc.transact(() => { toys.set('good', toy({})); toys.set('a', toy({ kind: 'bomb' })); toys.set('b', toy({ x: NaN })); toys.set('c', 'no' as any) })
+  await until(() => toys.size === 1 && toys.has('good'), 'clean-up')
+  r.doc.transact(() => { for (let i = 0; i < 60; i++) toys.set('t' + i, toy({})) })
+  await until(() => toys.size === 40, 'the limit')
+})
+
 test('a room stops growing at its limit, says so, and can still be tidied', async () => {
   const r = await desk.join('large'), p = await desk.socket('/presence/large')
   const text = r.find('document')[1].get('text') as Y.Text

@@ -3,12 +3,13 @@ import '@fontsource/barlow-semi-condensed/600.css'
 import '@fontsource/red-hat-mono/400.css'
 import '@fontsource/red-hat-mono/700.css'
 import './style.css'
-import { WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
+import { ROOM_RE, TOYS, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
 import { Sound, Voice } from './audio.ts'
 import { Pin } from './characters.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
-import { awareness, CODESPACE, DEMO, invite, Presence, provider, roomName, windows } from './net.ts'
+import { Toys } from './toys.ts'
+import { awareness, DEMO, doc, invite, Presence, provider, roomName, windows } from './net.ts'
 import { Stage } from './scene.ts'
 import { Room } from './windows.ts'
 
@@ -58,12 +59,43 @@ const net: Presence = new Presence({
 room.ask = (win, text) => net.send({ t: 'ask', win, text })
 room.stop = (win) => net.send({ t: 'stop', win })
 
-const controls = new Controls(stage, root, room, () => drawMode())
+const toys = new Toys(stage)
+const controls = new Controls(stage, root, room, toys, () => drawMode())
+let warned = false
+controls.edge = () => { if (!warned) toast('That is the edge of the mat.'); warned = true }
+toys.rolled = (n) => toast(`You rolled a ${n}`)
 let startOver = () => {}
 if (DEMO) {
   setBrain('demo')
   startOver = (await import('./demo/index.ts')).startDemo(room, () => me?.name ?? '', () => controls.spot())
 }
+
+// Day or evening is part of the room, so everyone sees the same light.
+const settings = doc.getMap<any>('room')
+const lightButton = h('button', { type: 'button', class: 'icon', onclick: () => settings.set('evening', !settings.get('evening')) })
+const drawLight = () => {
+  stage.evening = settings.get('evening') === true
+  lightButton.replaceChildren(icon(stage.evening ? 'sun' : 'moon'))
+  lightButton.title = stage.evening ? 'Back to daylight' : 'Turn on the lamp'
+  lightButton.setAttribute('aria-label', lightButton.title)
+}
+settings.observe(drawLight); drawLight()
+let setup: HTMLDialogElement | null = null
+if (DEMO) setup = (await import('./demo/setup.ts')).setupDialog()
+
+// ---- rooms ------------------------------------------------------------------------------------------
+const recent: string[] = (() => { try { const r = JSON.parse(localStorage.getItem('rooms') ?? '[]'); return Array.isArray(r) ? r.filter((x) => ROOM_RE.test(x)) : [] } catch { return [] } })()
+const goRoom = (name: string) => { const u = new URL(invite()); const q = new URLSearchParams(u.hash.slice(1)); q.set('room', name); location.hash = q.toString() }
+const roomField = h('input', { type: 'text', placeholder: 'Name a room', 'aria-label': 'Room name', maxlength: '40', spellcheck: 'false', autocapitalize: 'off' })
+const roomsMenu = h('details', { class: 'list' }, h('summary', {}, h('strong', {}, roomName)), h('div', { class: 'popover' },
+  h('ul', { class: 'things' }, ...recent.filter((r) => r !== roomName).slice(0, 8).map((r) => h('li', {}, h('button', { type: 'button', onclick: () => goRoom(r) }, r)))),
+  h('form', { class: 'row', onsubmit: (e: Event) => {
+    e.preventDefault()
+    const name = roomField.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+    if (!ROOM_RE.test(name)) return toast('Use letters and numbers for a room name.')
+    if (name !== roomName) goRoom(name)
+  } }, roomField, h('button', { type: 'submit', class: 'primary' }, 'Go')),
+  h('small', {}, 'A new name makes a new, empty room on this server.')))
 
 // ---- heads-up display -------------------------------------------------------------------------------
 const people = h('ul', { class: 'people' })
@@ -74,7 +106,7 @@ const ping = h('span', { class: 'ping' })
 const micButton = h('button', { type: 'button', class: 'icon', 'aria-pressed': 'false', 'aria-label': 'Microphone', title: 'Turn on microphone' }, icon('micoff'))
 const soundButton = h('button', { type: 'button', class: 'icon', 'aria-pressed': 'true', 'aria-label': 'Sound', title: 'Mute the room' }, icon('sound'))
 const aboveButton = h('button', { type: 'button', class: 'tool', onclick: () => controls.above() }, icon('above'), h('span', {}, 'From above'))
-const NAMES: Record<WindowType, string> = { terminal: 'Terminal', document: 'Document', whiteboard: 'Whiteboard', browser: 'Web page', agent: 'Agent' }
+const NAMES: Record<WindowType, string> = { terminal: 'Terminal', document: 'Document', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', browser: 'Web page', agent: 'Agent' }
 
 function drawPeople() {
   people.replaceChildren(
@@ -115,16 +147,27 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
   h('dl', {}, ...([
     ['W A S D', 'Walk. Hold Shift to run'], ['Q E', 'Turn'], ['Drag', 'Look around'], ['Click the mat', 'Walk there'],
     ['Click a window', 'Go to it and use it'], ['Esc', 'Step back. In a terminal, use the Step back button'],
-    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'],
+    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'],
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
   h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'),
     DEMO && h('button', { type: 'button', onclick: () => { if (confirm('Clear this demo and put everything back as it was?')) startOver() } }, 'Start over')))
 
+const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', duck: 'Duck', die: 'Die', plant: 'Plant' }
+const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summary', { class: 'tool' }, icon('toys'), h('span', {}, 'Toys')), h('div', { class: 'popover up' },
+  ...TOYS.map((kind) => h('button', { type: 'button', onclick: () => {
+    if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
+    controls.leave()
+    const [x, z] = controls.nearby()
+    if (!toys.add(kind, x, z)) toast('There are enough toys out. Put some away first.')
+  } }, TOY_NAMES[kind])),
+  h('p', {}, 'Walk into a toy or tap it to send it rolling. Drag one off the mat to put it away.'),
+  h('button', { type: 'button', onclick: () => { toys.clear(); toyMenu.open = false } }, 'Put them all away')))
+
 hud.append(
-  h('div', { class: 'top' }, h('strong', {}, roomName), list, back),
-  h('div', { class: 'top right' }, ping, soundButton, DEMO ? null : micButton,
-    DEMO && h('a', { class: 'code', href: CODESPACE, target: '_blank', rel: 'noopener' }, 'Start a server'),
-    DEMO ? h('a', { class: 'code', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
+  h('div', { class: 'top' }, DEMO ? h('strong', {}, 'demo') : roomsMenu, list, back),
+  h('div', { class: 'top right' }, ping, lightButton, soundButton, DEMO ? null : micButton,
+    DEMO && h('button', { type: 'button', class: 'code', onclick: () => setup?.showModal() }, 'Start a server'),
+    DEMO ? h('a', { class: 'code source', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(invite()); toast('Invite link copied. Anyone who has it can use the terminals in this room.') } catch { prompt('Copy this link', invite()) }
     } }, 'Invite'),
     h('button', { type: 'button', onclick: () => help.showModal() }, 'Help')),
@@ -133,9 +176,10 @@ hud.append(
       if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
       controls.leave()
       controls.goTo(room.spawn(type, controls.spot()))
-    } }, icon(type), h('span', {}, NAMES[type]))), h('hr'), aboveButton),
+    } }, icon(type), h('span', {}, NAMES[type]))), toyMenu, h('hr'), aboveButton),
   help)
-document.addEventListener('pointerdown', (e) => { if (list.open && !list.contains(e.target as Node)) list.open = false })
+document.addEventListener('pointerdown', (e) => { for (const d of [list, roomsMenu, toyMenu]) if (d.open && !d.contains(e.target as Node)) d.open = false })
+if (setup) hud.after(setup)
 addEventListener('keydown', (e) => { if (e.key === '?' && !typing() && me && !document.activeElement?.closest('.face')) help.showModal() })
 
 // ---- the door ---------------------------------------------------------------------------------------
@@ -148,7 +192,7 @@ const door = h('form', { class: 'card door' },
   h('h1', {}, 'SpatialDesk'),
   h('p', {}, 'A desk big enough to walk around on, with working terminals, shared pages, and clips that do errands.'),
   DEMO && h('p', { class: 'note' }, 'This demo is yours alone and runs in your browser, real Python included. For company, full Linux terminals and smarter agents, ',
-    h('a', { href: CODESPACE, target: '_blank', rel: 'noopener' }, 'start your own server')),
+    h('button', { type: 'button', class: 'link', onclick: () => setup?.showModal() }, 'get your own server')),
   h('label', {}, 'Your name', nameField),
   h('fieldset', {}, h('legend', {}, 'Your pin'), ...names.map(([n, c]) => h('label', { class: 'swatch', style: `--ink:${c}`, title: n }, h('input', { type: 'radio', name: 'color', value: c, checked: c === start, 'aria-label': n })))),
   h('button', { class: 'primary' }, DEMO ? 'Walk in' : `Walk into ${roomName}`))
@@ -158,9 +202,10 @@ door.addEventListener('submit', (e) => {
   me = { name: String(data.get('name')).trim() || 'Guest', color: String(data.get('color')) }
   store.set('name', me.name); store.set('color', me.color)
   awareness.setLocalStateField('user', { name: me.name, color: me.color, colorLight: me.color + '33' })
-  sound = room.sound = new Sound() // browsers only allow audio after a click like this one
+  sound = room.sound = toys.sound = new Sound() // browsers only allow audio after a click like this one
   voice = new Voice(sound, net)
   net.introduce()
+  if (!DEMO) try { localStorage.setItem('rooms', JSON.stringify([roomName, ...recent.filter((r) => r !== roomName)].slice(0, 12))) } catch {}
   door.remove()
   hud.hidden = false
   controls.enabled = true
@@ -173,6 +218,7 @@ function refused() {
 }
 document.body.append(door)
 nameField.focus()
+if (setup && new URLSearchParams(location.search).has('server')) setup.showModal()
 
 // ---- every frame ------------------------------------------------------------------------------------
 let last = performance.now(), sent = 0
@@ -180,6 +226,8 @@ stage.gl.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.1)
   stage.adapt(now - last)
   last = now
+  stage.update(dt)
+  toys.update(dt)
   room.update(dt)
   controls.update(dt)
   for (const [id, p] of pins) { p.level = voice?.place(id, p.group.position.x, p.group.position.z) ?? 0; p.update(dt, stage.camera.position) }
@@ -193,4 +241,4 @@ stage.gl.setAnimationLoop((now) => {
 })
 setInterval(() => { ping.textContent = lost ? 'Offline' : net.ping ? `${Math.max(1, Math.round(net.ping))} ms` : '' }, 1000)
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { toys, settings, controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }

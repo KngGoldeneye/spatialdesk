@@ -50,7 +50,11 @@ jobs:
           git checkout -B under-test
           sudo git config --global --add safe.directory '*'
       - name: Install
-        run: cat deploy/install.sh | sudo -E bash -s -- localhost
+        # As a provider's "user data" runs it: as root, with almost no environment, and the setup page's choices.
+        run: |
+          cat deploy/install.sh | sudo env -i PATH="$PATH" SPATIALDESK_REPO="$SPATIALDESK_REPO" SPATIALDESK_REF="$SPATIALDESK_REF" \
+            SPATIALDESK_KEY=chosen-on-the-setup-page1 bash -s -- localhost
+          sudo spatialdesk-link | grep -q 'key=chosen-on-the-setup-page1$'
       - name: Use it over HTTPS
         run: |
           sleep 3

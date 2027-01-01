@@ -110,6 +110,19 @@ try {
   await lin.waitForFunction(() => { const l = [...desk.voice.links.values()][0], b = new Float32Array(256); l.meter.getFloatTimeDomainData(b); return b.some((v) => Math.abs(v) > 0.005) })
   pass("Lin hears Ada's microphone, placed in the room")
 
+  await ada.evaluate(() => desk.controls.leave())
+  await ada.click('.ruler .toys summary'); await ada.click('.toys .popover >> text=Marble')
+  await lin.waitForFunction(() => desk.toys.items.size === 1)
+  await ada.evaluate(() => { const [id] = desk.toys.items.keys(); desk.toys.push(id, -7, 30) })
+  const resting = (p) => p.waitForFunction(() => { const [t] = desk.toys.items.values(), v = `${t.x.toFixed(3)},${t.z.toFixed(3)}`, same = window.__toy === v && t.t > 8; window.__toy = v; return same && v }, null, { polling: 400 }).then((h) => h.jsonValue())
+  const [here, there] = [await resting(ada), await resting(lin)]
+  const [[ax, az], [bx, bz]] = [here, there].map((v) => v.split(',').map(Number))
+  assert.ok(Math.hypot(ax - bx, az - bz) < 0.03, `the marble stopped at ${here} for Ada and ${there} for Lin`)
+  await lin.click('[aria-label="Turn on the lamp"]')
+  await ada.waitForFunction(() => desk.stage.evening)
+  await lin.click('[aria-label="Back to daylight"]')
+  pass('A marble comes to rest in the same place for both, and the light is shared')
+
   await new Promise((r) => { server.once('exit', r); server.kill() })
   server = launch()
   await ready(server)
@@ -127,6 +140,10 @@ try {
   await ada.click('.back'); await ada.click('.ruler >> text=From above'); await settle(ada); await ada.waitForTimeout(400)
   await ada.screenshot({ path: shots + '/5-from-above.png' })
   pass('A second agent joins, and the desk can be seen from above')
+  await lin.click('summary >> text=demo'); await lin.fill('[aria-label="Room name"]', 'My New Room!'); await Promise.all([lin.waitForNavigation(), lin.click('text=Go')])
+  await lin.waitForFunction(() => window.desk?.windows.size === 4)
+  assert.match(lin.url(), /room=my-new-room&key=k/)
+  pass('Lin makes a new room from the menu')
   assert.deepEqual(errors, [])
   pass('No errors in either browser')
 } catch (e) {

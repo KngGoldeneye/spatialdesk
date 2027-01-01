@@ -1,12 +1,17 @@
 import * as THREE from 'three'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { CSS3DRenderer } from 'three/addons/renderers/CSS3DRenderer.js'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { PX_PER_M } from '../shared/protocol.ts'
+import { Desk } from './desk.ts'
 import { calm } from './dom.ts'
 
-export const SKY = 0xcfe0da
-const FOG_NEAR = 16, FOG_FAR = 70
-const LINE = '#b9dccb'
+const FOG_NEAR = 30, FOG_FAR = 120
+const srgb = (hex: number) => new THREE.Color(hex).convertLinearToSRGB()
+/** Two times of day. Everything that changes between them is here. */
+const DAY = { horizon: srgb(0xdfe7dd), top: srgb(0x9cc4cc), dim: 0, sun: 2.7, sky: 0.55, env: 0.24, lamp: 0 }
+const EVENING = { horizon: srgb(0x2c3350), top: srgb(0x12162c), dim: 0.3, sun: 0.32, sky: 0.34, env: 0.13, lamp: 1 }
+/** Shared by the sky and by every window's face, so they always match the fog. */
+const air = { horizon: { value: DAY.horizon.clone() }, top: { value: DAY.top.clone() }, dim: { value: 0 } }
 
 /**
  * Two layers make one picture. Live HTML sits below, placed in 3D by CSS. The WebGL canvas sits on
@@ -16,16 +21,20 @@ const LINE = '#b9dccb'
 export class Stage {
   scene = new THREE.Scene()
   cssScene = new THREE.Scene()
-  camera = new THREE.PerspectiveCamera(58, 1, 0.05, 200)
+  camera = new THREE.PerspectiveCamera(58, 1, 0.05, 320)
   gl: THREE.WebGLRenderer
   css = new CSS3DRenderer()
+  desk = new Desk()
+  evening = false
+  private mix = 0
   private cssCamera = new THREE.PerspectiveCamera()
-  private mat: THREE.Mesh
-  private sun = new THREE.DirectionalLight(0xfff3dc, 3.1)
+  private sun = new THREE.DirectionalLight(0xfff0d2, DAY.sun)
+  private sky = new THREE.HemisphereLight(0xf2fbff, 0x6b5b45, DAY.sky)
 
   constructor(root: HTMLElement) {
     this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     this.gl.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping
     this.gl.shadowMap.enabled = true
     this.gl.shadowMap.type = THREE.PCFShadowMap
     this.gl.domElement.className = 'gl'
@@ -33,20 +42,24 @@ export class Stage {
     root.append(this.css.domElement, this.gl.domElement)
 
     this.cssScene.matrixAutoUpdate = false
-    this.scene.background = new THREE.Color(SKY)
-    this.scene.fog = new THREE.Fog(SKY, FOG_NEAR, FOG_FAR)
-    this.scene.add(new THREE.HemisphereLight(0xf4fffb, 0x3d7a68, 1.7))
-    this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(2048, 2048)
-    this.sun.shadow.radius = 5
-    this.sun.shadow.bias = -0.0004
-    this.sun.shadow.normalBias = 0.03
-    const c = this.sun.shadow.camera
-    c.left = c.bottom = -17; c.right = c.top = 17; c.near = 1; c.far = 60
-    this.scene.add(this.sun, this.sun.target)
+    this.scene.fog = new THREE.Fog(0xffffff, FOG_NEAR, FOG_FAR)
+    // Something for steel and glaze to reflect.
+    const pmrem = new THREE.PMREMGenerator(this.gl)
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    pmrem.dispose()
 
-    this.mat = cuttingMat()
-    this.scene.add(this.mat, numerals(), ...props())
+    // The mat has edges, so one still light covers all of it, and shadows never shimmer as you walk.
+    this.sun.position.set(-17, 40, 24)
+    this.sun.castShadow = true
+    this.sun.shadow.autoUpdate = this.desk.lamp.shadow.autoUpdate = false
+    const fine = Math.min(this.gl.capabilities.maxTextureSize, innerWidth < 800 ? 2048 : 4096)
+    this.sun.shadow.mapSize.set(fine, fine)
+    this.sun.shadow.radius = 4
+    this.sun.shadow.bias = -0.0004
+    this.sun.shadow.normalBias = 0.04
+    const c = this.sun.shadow.camera
+    c.left = -32; c.right = 32; c.top = 26; c.bottom = -26; c.near = 1; c.far = 95
+    this.scene.add(this.sun, this.sky, skyDome(), this.desk.group)
     const fit = () => {
       this.camera.aspect = innerWidth / innerHeight
       this.camera.updateProjectionMatrix()
@@ -55,6 +68,29 @@ export class Stage {
     }
     addEventListener('resize', fit)
     fit()
+    this.light(0)
+  }
+
+  private light(m: number) {
+    const mid = (a: number, b: number) => a + (b - a) * m
+    air.horizon.value.lerpColors(DAY.horizon, EVENING.horizon, m)
+    air.top.value.lerpColors(DAY.top, EVENING.top, m)
+    air.dim.value = mid(DAY.dim, EVENING.dim)
+    this.scene.fog!.color.copy(air.horizon.value).convertSRGBToLinear()
+    this.sun.intensity = mid(DAY.sun, EVENING.sun)
+    this.sun.color.set(0xfff0d2).lerp(new THREE.Color(0x8ea6ff), m)
+    this.sky.intensity = mid(DAY.sky, EVENING.sky)
+    this.scene.environmentIntensity = mid(DAY.env, EVENING.env)
+    this.desk.setLamp(mid(DAY.lamp, EVENING.lamp))
+  }
+
+  update(dt: number) {
+    const to = this.evening ? 1 : 0
+    if (this.mix !== to) {
+      this.mix = calm || Math.abs(to - this.mix) < 0.004 ? to : this.mix + (to - this.mix) * ease(3, dt)
+      this.light(this.mix)
+    }
+    if (!calm) this.desk.update(dt)
   }
 
   private frames = 0
@@ -72,13 +108,12 @@ export class Stage {
     else if (this.sun.castShadow) this.sun.castShadow = false
   }
 
+  private turn = 0
   render() {
-    // The mat, and the light that shades it, follow the viewer: the desk has no edge.
-    const { x, z } = this.camera.position
-    this.mat.position.set(Math.round(x / 10) * 10, 0, Math.round(z / 10) * 10)
-    const [sx, sz] = [Math.round(x), Math.round(z)]
-    this.sun.position.set(sx - 8, 22, sz + 12)
-    this.sun.target.position.set(sx, 0, sz)
+    // Shadows move slowly. Redrawing them every other frame looks the same and costs half as much.
+    const due = this.turn++ % (this.sharpness > 0.6 ? 2 : 5) === 0
+    this.sun.shadow.needsUpdate = due && this.mix < 1 // in the evening the lamp casts them
+    this.desk.lamp.shadow.needsUpdate = due
     this.gl.render(this.scene, this.camera)
     // CSS3DRenderer wraps every window in one element whose own box sits at the world's origin. Once that
     // box is behind you or turned away, Chrome stops painting and clicking everything inside it.
@@ -94,114 +129,29 @@ export class Stage {
   }
 }
 
-/** Material for a window's face: see-through to the HTML below, tinted by the same fog as the rest. */
-export function holeMaterial() {
+/**
+ * Material for a window's face: see-through to the HTML below, tinted by the same fog as the rest.
+ * Paper also dims in the evening, as paper does. Screens stay bright.
+ */
+export function holeMaterial(paper: boolean) {
   return new THREE.ShaderMaterial({
-    uniforms: { fogColor: { value: new THREE.Color(SKY).convertLinearToSRGB() } },
+    uniforms: { fogColor: air.horizon, dim: paper ? air.dim : { value: 0 } },
     vertexShader: 'varying float d; void main(){ vec4 p = modelViewMatrix * vec4(position,1.); d = -p.z; gl_Position = projectionMatrix * p; }',
-    fragmentShader: `uniform vec3 fogColor; varying float d; void main(){ float f = smoothstep(${FOG_NEAR}.,${FOG_FAR}.,d); gl_FragColor = vec4(fogColor*f, f); }`,
+    fragmentShader: `uniform vec3 fogColor; uniform float dim; varying float d;
+      void main(){ float f = smoothstep(${FOG_NEAR}.,${FOG_FAR}.,d); float near = smoothstep(1.9, 3.2, d); float a = dim * near * (1. - f);
+        gl_FragColor = vec4(fogColor * f + vec3(.16,.10,.05) * a, f + a); }`,
     blending: THREE.NoBlending,
   })
 }
 
-function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
-  const c = document.createElement('canvas')
-  c.width = w; c.height = h
-  draw(c.getContext('2d')!)
-  const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
-  t.anisotropy = 16
-  return t
-}
-
-function cuttingMat() {
-  // One tile is 5 m: a fine line every 0.5 m, a stronger one every metre, a 45 degree guide across.
-  const t = canvasTexture(1024, 1024, (g) => {
-    g.fillStyle = '#25705f'; g.fillRect(0, 0, 1024, 1024)
-    const image = g.getImageData(0, 0, 1024, 1024)
-    for (let i = 0; i < image.data.length; i += 4) {
-      const n = (Math.random() - 0.5) * 9
-      image.data[i] += n; image.data[i + 1] += n; image.data[i + 2] += n
-    }
-    g.putImageData(image, 0, 0)
-    g.strokeStyle = LINE
-    for (let i = 0; i <= 10; i++) {
-      const p = (i / 10) * 1024
-      g.globalAlpha = i % 2 ? 0.2 : 0.5
-      g.lineWidth = i % 2 ? 2 : 3
-      g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 1024); g.moveTo(0, p); g.lineTo(1024, p); g.stroke()
-    }
-    g.globalAlpha = 0.16; g.lineWidth = 2
-    g.beginPath(); g.moveTo(0, 0); g.lineTo(1024, 1024); g.stroke()
-  })
-  t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.repeat.set(40, 40)
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ map: t, roughness: 0.92 }))
-  m.rotation.x = -Math.PI / 2
-  m.receiveShadow = true
-  m.name = 'floor'
+function skyDome() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({
+    uniforms: { horizon: air.horizon, top: air.top }, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: 'uniform vec3 horizon; uniform vec3 top; varying vec3 p; void main(){ gl_FragColor = vec4(mix(horizon, top, smoothstep(0.0, 0.55, p.y)), 1.); }',
+  }))
+  m.renderOrder = -1
   return m
-}
-
-function numerals() {
-  const t = canvasTexture(4096, 128, (g) => {
-    g.fillStyle = LINE; g.strokeStyle = LINE
-    g.font = '600 50px "Barlow Semi Condensed", sans-serif'
-    for (let i = 0; i <= 400; i++) {
-      const x = 48 + i * 10
-      g.globalAlpha = 0.8
-      g.fillRect(x - 1, 0, 2.5, i % 10 === 0 ? 46 : i % 5 === 0 ? 30 : 18)
-      if (i % 10 === 0) { g.textAlign = 'left'; g.fillText(String(i / 10), x + 8, 60) }
-    }
-  })
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(40.96, 1.28), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2 }))
-  m.rotation.x = -Math.PI / 2
-  m.position.set(0, 0.004, 2.64)
-  m.receiveShadow = true
-  return m
-}
-
-const std = (color: number, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness })
-const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { c.castShadow = c.receiveShadow = true }); return o }
-
-/** The rest of the desk, at the size it would be if you were as tall as a pushpin. */
-function props(): THREE.Object3D[] {
-  const pencil = new THREE.Group()
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 13, 6), std(0xefb02e, 0.45))
-  const wood = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.6, 1.7, 24), std(0xe2bd8d, 0.9)); wood.position.y = 7.35
-  const lead = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.16, 0.5, 24), std(0x2b3032, 0.4)); lead.position.y = 8.45
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.9, 32), std(0xb9c3c2, 0.3, 0.8)); band.position.y = -6.9
-  const rub = new THREE.Mesh(new THREE.CylinderGeometry(0.57, 0.57, 0.9, 32), std(0xe58c86, 0.9)); rub.position.y = -7.7
-  pencil.add(barrel, wood, lead, band, rub)
-  pencil.rotation.set(0, 0.28, Math.PI / 2 - 0.0, 'YXZ')
-  pencil.position.set(-3, 0.55, -12)
-
-  const mug = new THREE.Group()
-  const glaze = std(0xf6f7f3, 0.25)
-  const cup = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [2.3, 0], [2.6, 0.3], [2.7, 6], [2.55, 6.1], [2.42, 5.9], [2.35, 0.6], [0, 0.5]].map(([x, y]) => new THREE.Vector2(x, y)), 64), glaze)
-  const coffee = new THREE.Mesh(new THREE.CircleGeometry(2.4, 48), std(0x4a2c1a, 0.15)); coffee.rotation.x = -Math.PI / 2; coffee.position.y = 5.1
-  const ear = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.32, 20, 48, Math.PI), glaze); ear.position.set(2.6, 3.1, 0); ear.rotation.z = -Math.PI / 2
-  mug.add(cup, coffee, ear)
-  mug.position.set(11.5, 0, -10.5); mug.rotation.y = 0.5
-
-  const eraser = new THREE.Group()
-  const gum = new THREE.Mesh(new RoundedBoxGeometry(4.2, 1.1, 1.9, 5, 0.22), std(0xf4f3ee, 0.95))
-  const sleeve = new THREE.Mesh(new RoundedBoxGeometry(2.7, 1.16, 1.96, 3, 0.1), std(0x2f55a4, 0.7)); sleeve.position.x = 0.75
-  eraser.add(gum, sleeve)
-  eraser.position.set(-10, 0.58, -4.5); eraser.rotation.y = 0.9
-
-  const notes = new THREE.Group()
-  ;[0xf3cf57, 0xf3cf57, 0xef9a8f, 0x9cc9e8].forEach((c, i) => {
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(3, 0.28, 3), std(c, 0.95))
-    pad.position.y = 0.14 + i * 0.28; pad.rotation.y = i * 0.07 - 0.1
-    notes.add(pad)
-  })
-  notes.position.set(9, 0, 6.5)
-
-  const clip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(
-    [[0, 0], [0, 3.4], [0.35, 3.9], [0.95, 3.9], [1.3, 3.4], [1.3, -0.6], [0.9, -1.1], [0.1, -1.1], [-0.35, -0.6], [-0.35, 3.9], [0.1, 4.5], [1.2, 4.5], [1.7, 3.9], [1.7, 0]].map(([x, z]) => new THREE.Vector3(x, 0.09, z)), false, 'catmullrom', 0.35), 220, 0.085, 12), std(0xc9d2d2, 0.25, 0.9))
-  clip.position.set(-7, 0, 4); clip.rotation.y = 0.8
-  return [pencil, mug, eraser, notes, clip].map(shade)
 }
 
 /** A label that always faces the viewer. Redraws only when its text changes. */
@@ -210,7 +160,7 @@ export class Label {
   private canvas = document.createElement('canvas')
   private text = ''
   constructor(private bg: string, private fg: string) {
-    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }))
+    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false, toneMapped: false }))
     this.sprite.visible = false
   }
   set(text: string, bg = this.bg) {
