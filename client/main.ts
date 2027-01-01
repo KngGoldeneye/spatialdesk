@@ -224,7 +224,7 @@ if (setup && new URLSearchParams(location.search).has('server')) setup.showModal
 let last = performance.now(), sent = 0
 stage.gl.setAnimationLoop((now) => {
   const dt = Math.min((now - last) / 1000, 0.1)
-  stage.adapt(now - last)
+  if (!document.hidden) stage.adapt(now - last)
   last = now
   stage.update(dt)
   toys.update(dt)

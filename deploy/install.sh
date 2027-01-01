@@ -155,6 +155,21 @@ EOF
   chmod 755 /usr/local/bin/spatialdesk-link /usr/local/bin/spatialdesk-check-model
 }
 
+start_caddy() {
+  local other
+  for _ in $(seq 6); do
+    if systemctl restart caddy 2>/dev/null; then return; fi
+    sleep 5
+  done
+  other=$(ss -ltnpH '( sport = :80 or sport = :443 )' | grep -v '"caddy"' || true)
+  journalctl -u caddy -n 15 --no-pager
+  if [ -n "$other" ]; then
+    printf '%s\n' "$other"
+    die 'The program shown above is using port 80 or 443, which SpatialDesk needs. Remove it (for example: sudo apt remove apache2 nginx), then run this again.'
+  fi
+  die 'The HTTPS server, Caddy, did not start. Its log is above.'
+}
+
 start() {
   say 'Starting'
   systemctl daemon-reload
@@ -163,7 +178,8 @@ start() {
   [ ! -d "$APP" ] || mv "$APP" "$APP.old"
   mv "$APP.new" "$APP"
   systemctl enable --now spatialdesk
-  systemctl enable caddy; systemctl restart caddy
+  systemctl enable caddy
+  start_caddy
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow 80/tcp; ufw allow 443/tcp; fi
   for _ in $(seq 30); do
     if curl -fs -o /dev/null http://127.0.0.1:8787/; then

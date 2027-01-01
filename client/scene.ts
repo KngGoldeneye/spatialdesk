@@ -68,6 +68,9 @@ export class Stage {
     }
     addEventListener('resize', fit)
     fit()
+    // A hidden tab draws nothing, which says nothing about the computer.
+    document.addEventListener('visibilitychange', () => { this.frames = -3; this.spent = 0 })
+    if (new URLSearchParams(location.search).has('simple')) this.simplify()
     this.light(0)
   }
 
@@ -96,22 +99,27 @@ export class Stage {
   private frames = 0
   private spent = 0
   private sharpness = Math.min(devicePixelRatio, 2)
-  /** Trades sharpness of the 3D layer for smoothness on slow graphics. Text is HTML, so it stays sharp regardless. */
+  /** What to give up, in order, when a computer cannot keep up. Text is HTML, so it stays sharp throughout. */
+  private savings = [
+    ...[0.75, 0.56, 0.42].map((k) => () => { this.sharpness = Math.max(0.5, Math.min(devicePixelRatio, 2) * k); this.gl.setPixelRatio(this.sharpness) }),
+    () => { this.sun.castShadow = this.desk.lamp.castShadow = false },
+    () => { this.scene.environment = null; this.desk.simplify() },
+  ]
+  /** Call with the time since the last frame. */
   adapt(ms: number) {
-    if (ms > 400) { this.frames = this.spent = 0; return } // the tab was in the background
     this.spent += ms
-    if (++this.frames < 45) return
+    // Judge by about a second and a half, but never by just a frame or two.
+    if (++this.frames < 6 || this.spent < 1500) return
     const mean = this.spent / this.frames
     this.frames = this.spent = 0
-    if (mean < 30) return
-    if (this.sharpness > 0.6) this.gl.setPixelRatio((this.sharpness = Math.max(0.6, this.sharpness * 0.75)))
-    else if (this.sun.castShadow) this.sun.castShadow = false
+    if (mean > 30) this.savings.shift()?.()
   }
+  simplify() { for (const save of this.savings.splice(0)) save() }
 
   private turn = 0
   render() {
     // Shadows move slowly. Redrawing them every other frame looks the same and costs half as much.
-    const due = this.turn++ % (this.sharpness > 0.6 ? 2 : 5) === 0
+    const due = this.turn++ % (this.savings.length > 3 ? 2 : 5) === 0
     this.sun.shadow.needsUpdate = due && this.mix < 1 // in the evening the lamp casts them
     this.desk.lamp.shadow.needsUpdate = due
     this.gl.render(this.scene, this.camera)

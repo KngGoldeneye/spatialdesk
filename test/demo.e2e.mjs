@@ -28,7 +28,7 @@ page.on('response', (r) => r.status() >= 400 && errors.push(r.status() + ' ' + r
 page.on('dialog', (d) => d.accept())
 let step = 0
 const pass = (s) => console.log(`ok ${++step}  ${s}`)
-const enter = async () => { await page.goto(url + '?debug'); await page.fill('input[name=name]', 'Bob'); await page.click('.door .primary') }
+const enter = async () => { await page.goto(url + '?debug&simple'); await page.fill('input[name=name]', 'Bob'); await page.click('.door .primary') }
 const go = (type) => page.evaluate((t) => { const id = [...desk.windows].find(([, w]) => w.get('type') === t)[0]; desk.controls.goTo(id); return id }, type)
 const idle = () => page.waitForFunction(() => [...desk.windows.values()].every((w) => w.get('type') !== 'agent' || (w.get('status') === 'idle' && w.get('messages').length)))
 const ask = async (text) => {

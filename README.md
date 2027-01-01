@@ -142,6 +142,7 @@ GitHub runs all the tests on every push to `main` and every pull request. If the
 
 ## Known limits
 
+- On slow graphics the scene makes itself simpler after a few seconds. Add `?simple` to the address (before the `#`) to start that way.
 - Many websites refuse to be embedded, so web page windows stay blank for them.
 - Voice connects everyone to everyone, which suits about six people, and has no TURN relay for strict networks.
 - Agents read whiteboards as pen coordinates, not as a picture, so they are poor at recognising drawings.

@@ -25,7 +25,7 @@ async function enter(name) {
   page.setDefaultTimeout(30_000) // without a GPU this can run at one or two frames a second
   page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`))
   page.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`))
-  await page.goto(`http://127.0.0.1:${PORT}/?debug#room=demo&key=k`)
+  await page.goto(`http://127.0.0.1:${PORT}/?debug&simple#room=demo&key=k`)
   await page.fill('input[name=name]', name)
   await page.click('.door .primary')
   await page.waitForFunction(() => window.desk.windows.size >= 4)

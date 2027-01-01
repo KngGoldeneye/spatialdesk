@@ -71,6 +71,12 @@ export class Desk {
     this.bokeh.visible = on > 0.01
   }
 
+  /** Plainer surfaces and no extras, for slow graphics. */
+  simplify() {
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshPhysicalMaterial) { o.material.clearcoat = 0; o.material.needsUpdate = true } })
+    this.dust.visible = false
+  }
+
   update(dt: number) {
     const t = (this.t += dt)
     this.steam.forEach((s, i) => {
