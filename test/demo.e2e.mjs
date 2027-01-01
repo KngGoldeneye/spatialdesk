@@ -96,6 +96,22 @@ try {
   for (const [k, x, z] of rest) assert.ok(Math.abs(x) <= 20 && Math.abs(z) <= 14, `${k} rolled off to ${x},${z}`)
   await page.waitForSelector('text=/You rolled a [1-6]/')
   pass('Toys roll, bounce off the edge, and dice give a number')
+  const toys = await page.evaluate(async () => {
+    const t = desk.toys, run = (n) => { for (let i = 0; i < n; i++) t.update(0.05) }, out = {}
+    t.clear()
+    for (const k of ['ball', 'car', 'rocket', 'top', 'xylophone', 'lantern', 'duck', 'plant']) { t.add(k, 0, 5); const [id, it] = [...t.items].at(-1); run(2)
+      t.push(id, 4, -3, 5); run(50); const mid = [it.obj.position.x, it.obj.position.y, it.obj.position.z]; run(200)
+      out[k] = { mid, end: [it.obj.position.x, it.obj.position.y, it.obj.position.z], face: it.toy.get('face') }; t.remove(id) }
+    run(60)
+    return { out, left: t.items.size, smoke: t.smoke.length }
+  })
+  const { ball, car, rocket, xylophone, lantern } = toys.out
+  assert.ok(rocket.mid[1] > 6 && rocket.end[1] < 0.5, `the rocket went ${rocket.mid[1]} up and ended at ${rocket.end[1]}`)
+  assert.ok(Math.hypot(car.end[0], car.end[2] - 5) > 5 && Math.hypot(ball.end[0], ball.end[2] - 5) > 4, 'the car and the ball should travel')
+  assert.deepEqual([xylophone.face, lantern.face, lantern.end[0]], [5, 2, 0])
+  assert.deepEqual([toys.left, toys.smoke], [0, 0])
+  for (const [k, t] of Object.entries(toys.out)) assert.ok(t.end.every(Number.isFinite), k)
+  pass('The rocket flies and lands, the car drives, and the xylophone plays the bar you hit')
 
   await page.click('.ruler >> text=Note'); await page.waitForTimeout(1500); await page.click('.note .cm-content'); await page.keyboard.type('Buy milk')
   await page.click('.back'); await page.click('.ruler >> text=Timer'); await page.waitForTimeout(1500)

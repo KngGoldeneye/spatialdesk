@@ -66,6 +66,25 @@ export class Sound {
   }
   knock(x: number, y: number, z: number, pitch: number) { this.tone(x, y, z, 'sine', pitch, pitch * 0.7, 0.09, 0.3) }
   squeak(x: number, y: number, z: number) { this.tone(x, y, z, 'square', 620, 1150, 0.11, 0.07); this.tone(x, y, z, 'square', 1100, 560, 0.15, 0.06, 0.13) }
+  /** A wooden bar, struck. */
+  chime(x: number, y: number, z: number, f: number) { this.tone(x, y, z, 'sine', f, f * 0.998, 0.7, 0.32); this.tone(x, y, z, 'sine', f * 3.9, f * 3.88, 0.16, 0.09) }
+  ratchet(x: number, y: number, z: number) { for (let i = 0; i < 9; i++) this.tone(x, y, z, 'square', 300 + i * 22, 240, 0.03, 0.05, i * 0.07) }
+  roar(x: number, y: number, z: number) {
+    if (this.muted || this.ctx.state !== 'running') return
+    const t = this.ctx.currentTime, s = new AudioBufferSourceNode(this.ctx, { buffer: this.hiss(), loop: true }), f = new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: 260 }), g = new GainNode(this.ctx, { gain: 0 }), p = this.panner(x, y, z, 3)
+    f.frequency.linearRampToValueAtTime(900, t + 1.2); f.frequency.linearRampToValueAtTime(240, t + 3.2)
+    g.gain.linearRampToValueAtTime(0.5, t + 0.5); g.gain.linearRampToValueAtTime(0.4, t + 1.6); g.gain.linearRampToValueAtTime(0.0001, t + 3.4)
+    s.connect(f).connect(g).connect(p)
+    s.onended = () => p.disconnect()
+    s.start(); s.stop(t + 3.5)
+  }
+  private hissing: AudioBuffer | null = null
+  private hiss() {
+    if (this.hissing) return this.hissing
+    const b = (this.hissing = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate)), d = b.getChannelData(0)
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+    return b
+  }
   /** A small bell, three times. */
   bell(x: number, y: number, z: number) { for (let i = 0; i < 3; i++) for (const f of [1046, 1568, 2637]) this.tone(x, y, z, 'sine', f, f * 0.997, 0.9, 0.13, i * 0.42) }
 

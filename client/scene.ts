@@ -4,12 +4,13 @@ import { CSS3DRenderer } from 'three/addons/renderers/CSS3DRenderer.js'
 import { PX_PER_M } from '../shared/protocol.ts'
 import { Desk } from './desk.ts'
 import { calm } from './dom.ts'
+import { Surroundings } from './surroundings.ts'
 
-const FOG_NEAR = 30, FOG_FAR = 120
+const FOG_NEAR = 60, FOG_FAR = 420
 const srgb = (hex: number) => new THREE.Color(hex).convertLinearToSRGB()
 /** Two times of day. Everything that changes between them is here. */
 const DAY = { horizon: srgb(0xdfe7dd), top: srgb(0x9cc4cc), dim: 0, sun: 2.7, sky: 0.55, env: 0.24, lamp: 0 }
-const EVENING = { horizon: srgb(0x2c3350), top: srgb(0x12162c), dim: 0.3, sun: 0.32, sky: 0.34, env: 0.13, lamp: 1 }
+const EVENING = { horizon: srgb(0x2c3350), top: srgb(0x12162c), dim: 0.3, sun: 0.3, sky: 0.62, env: 0.13, lamp: 1 }
 /** Shared by the sky and by every window's face, so they always match the fog. */
 const air = { horizon: { value: DAY.horizon.clone() }, top: { value: DAY.top.clone() }, dim: { value: 0 } }
 
@@ -25,6 +26,7 @@ export class Stage {
   gl: THREE.WebGLRenderer
   css = new CSS3DRenderer()
   desk = new Desk()
+  around = new Surroundings()
   evening = false
   private mix = 0
   private cssCamera = new THREE.PerspectiveCamera()
@@ -43,11 +45,6 @@ export class Stage {
 
     this.cssScene.matrixAutoUpdate = false
     this.scene.fog = new THREE.Fog(0xffffff, FOG_NEAR, FOG_FAR)
-    // Something for steel and glaze to reflect.
-    const pmrem = new THREE.PMREMGenerator(this.gl)
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
-    pmrem.dispose()
-
     // The mat has edges, so one still light covers all of it, and shadows never shimmer as you walk.
     this.sun.position.set(-17, 40, 24)
     this.sun.castShadow = true
@@ -59,7 +56,7 @@ export class Stage {
     this.sun.shadow.normalBias = 0.04
     const c = this.sun.shadow.camera
     c.left = -32; c.right = 32; c.top = 26; c.bottom = -26; c.near = 1; c.far = 95
-    this.scene.add(this.sun, this.sky, skyDome(), this.desk.group)
+    this.scene.add(this.sun, this.sky, skyDome(), this.desk.group, this.around.group)
     const fit = () => {
       this.camera.aspect = innerWidth / innerHeight
       this.camera.updateProjectionMatrix()
@@ -83,8 +80,11 @@ export class Stage {
     this.sun.intensity = mid(DAY.sun, EVENING.sun)
     this.sun.color.set(0xfff0d2).lerp(new THREE.Color(0x8ea6ff), m)
     this.sky.intensity = mid(DAY.sky, EVENING.sky)
+    this.sky.color.set(0xf2fbff).lerp(new THREE.Color(0xffae7a), m) // string lights and lamplight, off the walls
     this.scene.environmentIntensity = mid(DAY.env, EVENING.env)
     this.desk.setLamp(mid(DAY.lamp, EVENING.lamp))
+    this.around.light(m)
+    this.desk.ripple.strength.value = mid(0.35, 1.5)
   }
 
   update(dt: number) {
@@ -93,7 +93,9 @@ export class Stage {
       this.mix = calm || Math.abs(to - this.mix) < 0.004 ? to : this.mix + (to - this.mix) * ease(3, dt)
       this.light(this.mix)
     }
+    this.desk.fadeRipples(dt)
     if (!calm) this.desk.update(dt)
+    this.around.update(calm ? 0.0001 : dt, this.desk.plane.position)
   }
 
   private frames = 0
@@ -103,7 +105,7 @@ export class Stage {
   private savings = [
     ...[0.75, 0.56, 0.42].map((k) => () => { this.sharpness = Math.max(0.5, Math.min(devicePixelRatio, 2) * k); this.gl.setPixelRatio(this.sharpness) }),
     () => { this.sun.castShadow = this.desk.lamp.castShadow = false },
-    () => { this.scene.environment = null; this.desk.simplify() },
+    () => { this.scene.environment = null; this.desk.simplify(); this.around.simplify() },
   ]
   /** Call with the time since the last frame. */
   adapt(ms: number) {
@@ -113,6 +115,13 @@ export class Stage {
     const mean = this.spent / this.frames
     this.frames = this.spent = 0
     if (mean > 30) this.savings.shift()?.()
+  }
+  /** Something for steel and glaze to reflect. Slow to make, so call this once people have something to look at. */
+  polish() {
+    if (!this.savings.length) return
+    const pmrem = new THREE.PMREMGenerator(this.gl)
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    pmrem.dispose()
   }
   simplify() { for (const save of this.savings.splice(0)) save() }
 

@@ -3,7 +3,7 @@
 A shared 3D workspace. You are the size of a pushpin, walking around on a cutting mat. Terminals,
 documents, whiteboards and web pages float in front of you, and they are all live. The agents are
 binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
-There are sticky notes, a shared timer, a lamp for the evening, and toys to kick about.
+There are sticky notes, a shared timer, a city outside the window, a lamp for the evening, a cat, and a box of toys.
 
 ![The desk in the evening, lit by its lamp](docs/evening.jpg)
 

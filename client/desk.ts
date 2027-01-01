@@ -47,34 +47,35 @@ export class Desk {
   private glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soft, color: 0xffcf8a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: false }))
   lamp = new THREE.SpotLight(0xffc98a, 0, 0, 0.82, 0.75, 1.1)
   private steam: THREE.Sprite[] = []
-  private plane = new THREE.Group()
+  plane = new THREE.Group()
   private dust: THREE.Points
-  private bokeh: THREE.Points
   private leaves: THREE.Object3D[] = []
 
   constructor() {
-    this.group.add(wood(), ...mat(), ...this.windowFrame())
+    this.group.add(wood(), ...mat(this.ripple), ...this.windowFrame())
     this.pencil(); this.mug(); this.lampStand(); this.books(); this.plant(); this.tape(); this.scissors(); this.smallThings(); this.paperPlane()
     this.dust = this.specks(260, 0.06, 0.32, () => [(Math.random() - 0.5) * 44, Math.random() * 11 + 0.3, (Math.random() - 0.5) * 32], () => 0xfff4d8)
-    const lights = [0xffb45e, 0xff8f5a, 0xffd88a, 0x8fb8ff, 0xff7d8e]
-    this.bokeh = this.specks(90, 15, 0, () => { const a = Math.random() * Math.PI * 2; return [Math.cos(a) * 230, 10 + Math.random() ** 2 * 75, Math.sin(a) * 230] }, () => lights[Math.floor(Math.random() * lights.length)])
-    ;(this.bokeh.material as THREE.PointsMaterial).fog = false
   }
+
+  /** Rings of light that run through the mat's printed lines: x, z, age and size of each. */
+  ripple = { rings: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 99, 0)) }, strength: { value: 0.35 } }
+  private next = 0
+  splash(x: number, z: number, size = 1) { this.ripple.rings.value[this.next++ % 6].set(x, z, 0, size) }
+  fadeRipples(dt: number) { for (const r of this.ripple.rings.value) r.z += dt }
 
   /** From 0, a dark lamp in daylight, to 1, the only real light in the room. */
   setLamp(on: number) {
-    this.lamp.intensity = on * 420
+    this.lamp.intensity = on * 310
     this.lamp.visible = on > 0.01
     this.bulb.emissiveIntensity = on * 7
     this.glow.material.opacity = on * 0.5
-    ;(this.bokeh.material as THREE.PointsMaterial).opacity = on * 0.42
-    this.bokeh.visible = on > 0.01
   }
 
   /** Plainer surfaces and no extras, for slow graphics. */
   simplify() {
     this.group.traverse((o) => { if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshPhysicalMaterial) { o.material.clearcoat = 0; o.material.needsUpdate = true } })
     this.dust.visible = false
+    this.splash = () => {} // no rings, so the mat skips that work
   }
 
   update(dt: number) {
@@ -171,7 +172,7 @@ export class Desk {
     this.lamp.position.set(-9.2, 17.2, -13.6)
     this.lamp.target.position.set(-1, 0, -1)
     this.lamp.castShadow = true
-    this.lamp.shadow.mapSize.set(2048, 2048); this.lamp.shadow.radius = 5; this.lamp.shadow.bias = -0.0006; this.lamp.shadow.normalBias = 0.05
+    this.lamp.shadow.mapSize.set(2048, 2048); this.lamp.shadow.radius = 5; this.lamp.shadow.bias = -0.0015; this.lamp.shadow.normalBias = 0.16
     this.lamp.shadow.camera.near = 4; this.lamp.shadow.camera.far = 60
     this.group.add(this.lamp, this.lamp.target)
   }
@@ -313,15 +314,15 @@ function wood() {
     }
   })
   t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.repeat.set(9, 12)
-  const m = mesh(new THREE.PlaneGeometry(320, 320), new THREE.MeshLambertMaterial({ map: t }))
-  m.rotation.x = -Math.PI / 2; m.position.y = -0.14
+  t.repeat.set(4.2, 4.4)
+  const m = mesh(new THREE.PlaneGeometry(150, 118), new THREE.MeshLambertMaterial({ map: t }))
+  m.rotation.x = -Math.PI / 2; m.position.set(0, -0.14, 4)
   m.receiveShadow = true
   return m
 }
 
 /** A cutting mat with printed edges. Its top is the ground. */
-function mat() {
+function mat(ripple: Desk['ripple']) {
   const { x: X, z: Z } = MAT, R = 1.1
   const tile = canvasTexture(1024, 1024, (g) => {
     g.fillStyle = '#35705f'; g.fillRect(0, 0, 1024, 1024)
@@ -348,6 +349,14 @@ function mat() {
   s.moveTo(-X + R, -Z); s.lineTo(X - R, -Z); s.quadraticCurveTo(X, -Z, X, -Z + R); s.lineTo(X, Z - R); s.quadraticCurveTo(X, Z, X - R, Z)
   s.lineTo(-X + R, Z); s.quadraticCurveTo(-X, Z, -X, Z - R); s.lineTo(-X, -Z + R); s.quadraticCurveTo(-X, -Z, -X + R, -Z)
   const slab = mesh(new THREE.ExtrudeGeometry(s, { depth: 0.14, bevelEnabled: false, curveSegments: 16 }), new THREE.MeshLambertMaterial({ map: tile }))
+  ;(slab.material as THREE.MeshLambertMaterial).onBeforeCompile = (s) => {
+    s.uniforms.rings = ripple.rings; s.uniforms.ringGain = ripple.strength
+    s.fragmentShader = 'uniform vec4 rings[6]; uniform float ringGain;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { vec2 at = vMapUv * vec2(5., -5.); float glow = 0.;
+        for (int i = 0; i < 6; i++) { float age = rings[i].z; if (age < 1.6) { float d = distance(at, rings[i].xy) - age * 2.6 * rings[i].w; glow += exp(-d * d * 24. / rings[i].w) * (1. - age / 1.6) * rings[i].w; } }
+        float line = smoothstep(.06, .17, diffuseColor.r); // only the printed lines light up fully
+        if (glow > .003) totalEmissiveRadiance += vec3(.35, 1., .78) * glow * ringGain * (.07 + line); }`)
+  }
   slab.rotation.x = -Math.PI / 2; slab.position.y = -0.14
   slab.receiveShadow = slab.castShadow = true
   slab.name = 'floor'

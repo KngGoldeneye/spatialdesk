@@ -5,7 +5,7 @@ export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whit
 export const NOTE_COLORS = { Yellow: '#f9dc6b', Pink: '#f6b3ab', Blue: '#aed3ec', Green: '#b9dfb4' }
 
 /** Small things to play with. They are not windows, and live in a map of their own. */
-export const TOYS = ['marble', 'duck', 'die', 'plant'] as const
+export const TOYS = ['marble', 'ball', 'duck', 'car', 'rocket', 'top', 'die', 'xylophone', 'lantern', 'plant'] as const
 export type ToyKind = (typeof TOYS)[number]
 export const MAX_TOYS = 40
 

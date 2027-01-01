@@ -26,7 +26,7 @@ export class Controls {
   private keys = new Set<string>()
   private ray = new THREE.Raycaster()
   private grab: { id: string; dist: number; from: { x: number; z: number; ry: number } } | null = null
-  private toy: { id: string; x: number; y: number; moved: boolean; over: boolean } | null = null
+  private toy: { bar?: number; id: string; x: number; y: number; moved: boolean; over: boolean } | null = null
   /** Called once each time you walk into the edge of the mat. */
   edge: () => void = () => {}
   private atEdge = false
@@ -76,7 +76,7 @@ export class Controls {
     const hit = this.cast([...this.room.touchable(), ...this.toys.objects()])
     const id = hit?.object.userData.handle as string | undefined
     const toy = hit?.object.userData.toy as string | undefined
-    if (toy) { this.toy = { id: toy, x: e.clientX, y: e.clientY, moved: false, over: false }; return }
+    if (toy) { this.toy = { bar: hit!.object.userData.bar, id: toy, x: e.clientX, y: e.clientY, moved: false, over: false }; return }
     if (id) {
       const w = this.room.get(id)!
       this.leave()
@@ -127,7 +127,7 @@ export class Controls {
     if (!ok) return
     // A tap sends it rolling away from you.
     const c = this.stage.camera.position, a = Math.atan2(it.x - c.x, it.z - c.z) + (Math.random() - 0.5) * 0.7
-    this.toys.push(t.id, Math.sin(a) * 5, Math.cos(a) * 5)
+    this.toys.push(t.id, Math.sin(a) * 5, Math.cos(a) * 5, t.bar)
   }
 
   private carry() {

@@ -152,7 +152,7 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
   h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'),
     DEMO && h('button', { type: 'button', onclick: () => { if (confirm('Clear this demo and put everything back as it was?')) startOver() } }, 'Start over')))
 
-const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', duck: 'Duck', die: 'Die', plant: 'Plant' }
+const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', ball: 'Beach ball', duck: 'Duck', car: 'Wind-up car', rocket: 'Rocket', top: 'Spinning top', die: 'Die', xylophone: 'Xylophone', lantern: 'Lantern', plant: 'Plant' }
 const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summary', { class: 'tool' }, icon('toys'), h('span', {}, 'Toys')), h('div', { class: 'popover up' },
   ...TOYS.map((kind) => h('button', { type: 'button', onclick: () => {
     if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
@@ -160,7 +160,7 @@ const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summ
     const [x, z] = controls.nearby()
     if (!toys.add(kind, x, z)) toast('There are enough toys out. Put some away first.')
   } }, TOY_NAMES[kind])),
-  h('p', {}, 'Walk into a toy or tap it to send it rolling. Drag one off the mat to put it away.'),
+  h('p', {}, 'Tap a toy, or walk into it. Drag one off the mat to put it away.'),
   h('button', { type: 'button', onclick: () => { toys.clear(); toyMenu.open = false } }, 'Put them all away')))
 
 hud.append(
@@ -218,11 +218,24 @@ function refused() {
 }
 document.body.append(door)
 nameField.focus()
+setTimeout(() => stage.polish(), 400)
 if (setup && new URLSearchParams(location.search).has('server')) setup.showModal()
+
+// Footsteps light up the mat, yours and everyone else's.
+const steps = new Map<number, [number, number]>()
+function walked(id: number, x: number, z: number, on: boolean) {
+  const was = steps.get(id)
+  if (!was || !on || Math.hypot(x - was[0], z - was[1]) > 4) { steps.set(id, [x, z]); return }
+  if (Math.hypot(x - was[0], z - was[1]) < 1.1) return
+  steps.set(id, [x, z])
+  stage.desk.splash(x, z, 0.8)
+}
 
 // ---- every frame ------------------------------------------------------------------------------------
 let last = performance.now(), sent = 0
-stage.gl.setAnimationLoop((now) => {
+// Let the welcome card appear first: the very first frame is by far the slowest.
+requestAnimationFrame(() => setTimeout(() => stage.gl.setAnimationLoop(draw), 30))
+function draw(now: number) {
   const dt = Math.min((now - last) / 1000, 0.1)
   if (!document.hidden) stage.adapt(now - last)
   last = now
@@ -230,7 +243,9 @@ stage.gl.setAnimationLoop((now) => {
   toys.update(dt)
   room.update(dt)
   controls.update(dt)
-  for (const [id, p] of pins) { p.level = voice?.place(id, p.group.position.x, p.group.position.z) ?? 0; p.update(dt, stage.camera.position) }
+  walked(0, stage.camera.position.x, stage.camera.position.z, controls.mode === 'walk')
+  for (const [id, p] of pins) { walked(id, p.group.position.x, p.group.position.z, p.group.visible)
+    p.level = voice?.place(id, p.group.position.x, p.group.position.z) ?? 0; p.update(dt, stage.camera.position) }
   sound?.listen(stage.camera)
   if (me && now - sent > 32) {
     sent = now
@@ -238,7 +253,7 @@ stage.gl.setAnimationLoop((now) => {
     net.pose({ ...controls.pose, cursor: c ? [c.x, c.y, c.z] : null })
   }
   stage.render()
-})
+}
 setInterval(() => { ping.textContent = lost ? 'Offline' : net.ping ? `${Math.max(1, Math.round(net.ping))} ms` : '' }, 1000)
 
 if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { toys, settings, controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }
