@@ -101,9 +101,7 @@ jobs:
           git fetch --depth 1 origin gh-pages
           git worktree add -B gh-pages ../pages origin/gh-pages
           cd ../pages
-          git rm -rq .
-          cp -r "$GITHUB_WORKSPACE/site/." .
-          touch .nojekyll
+          bash "$GITHUB_WORKSPACE/deploy/pages.sh" "$GITHUB_WORKSPACE/site"
           git add -A
           if git diff --cached --quiet; then echo "The demo has not changed."; exit 0; fi
           git commit -m "Publish the demo from ${GITHUB_SHA::7}"

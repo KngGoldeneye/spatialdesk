@@ -172,6 +172,18 @@ try {
   await page.mouse.click(cat[0], cat[1]); await page.waitForFunction(() => desk.settings.get('pets') === 1 && desk.stage.around.petted < 9)
   pass('Weather and mat can be changed, and the cat can be petted')
 
+  // On a phone the toolbar is icons only, but what its menus hold still needs words.
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 780 })
+  for (const m of ['toys', 'more']) {
+    await page.click(`.ruler .${m} summary`)
+    const b = await page.locator(`.ruler .${m} .popover`).boundingBox()
+    assert.ok(b.x >= 0 && b.x + b.width <= 390 && b.y >= 0, `the ${m} menu runs off a phone's screen`)
+  }
+  for (const el of await page.locator('.more .popover .tool span').all()) assert.ok((await el.boundingBox())?.width > 20, 'a label in the More menu is hidden')
+  await page.click('.ruler .more summary'); await page.setViewportSize(size)
+  pass('The menus are labelled on a phone')
+
   await page.click('.top.right >> text=Start a server'); await page.click('.setup summary')
   const script = () => page.inputValue('.setup textarea')
   assert.match(await script(), /^#!\/bin\/bash\nexport SPATIALDESK_KEY='[\w-]{24}'\ncurl .*\| bash -s --\n$/)
