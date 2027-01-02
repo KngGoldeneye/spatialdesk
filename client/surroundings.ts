@@ -22,6 +22,12 @@ export class Surroundings {
   private t = 0
   private evening = 0
   private clock = 99
+  /** Whether it is raining or snowing, from 0 to 1, and the light of any lightning. */
+  weather = { rain: 0, snow: 0, flash: 0 }
+  catBody = new THREE.Group()
+  private petted = 9
+  private hearts: THREE.Sprite[] = []
+  beat: number | null = null
   private plain: THREE.MeshBasicMaterial[] = []
 
   constructor() {
@@ -58,11 +64,12 @@ export class Surroundings {
   /** `watch` is what the cat is looking at. */
   update(dt: number, watch: THREE.Vector3) {
     const t = (this.t += dt)
-    this.view.uniforms.t.value = t
+    const v = this.view.uniforms, w = this.weather
+    v.t.value = t; v.rain.value = w.rain; v.snow.value = w.snow; v.flash.value = w.flash
     if ((this.clock += dt) > 1) this.tellTime()
     const c = this.bulbs.geometry.getAttribute('color') as THREE.BufferAttribute
     for (let i = 0; i < c.count; i++) {
-      const k = (0.16 + 0.84 * this.evening) * (0.72 + 0.28 * Math.sin(t * 1.3 + i * 2.1))
+      const k = (this.beat === null ? 0.16 + 0.84 * this.evening : 0.5 + 0.5 * this.evening) * (this.beat === null ? 0.72 + 0.28 * Math.sin(t * 1.3 + i * 2.1) : (Math.floor(this.beat) + i) % 3 === 0 ? 1.25 : 0.3)
       c.setXYZ(i, this.bulbColors[i * 3] * k, this.bulbColors[i * 3 + 1] * k, this.bulbColors[i * 3 + 2] * k)
     }
     c.needsUpdate = true
@@ -71,7 +78,12 @@ export class Surroundings {
     this.cat.head.rotation.y += (THREE.MathUtils.clamp(yaw + 0.25, -1.1, 1.1) - this.cat.head.rotation.y) * Math.min(1, dt * 3)
     this.cat.head.rotation.x += (THREE.MathUtils.clamp(pitch, -0.3, 0.35) - this.cat.head.rotation.x) * Math.min(1, dt * 3)
     this.cat.tail.forEach((s, i) => { s.rotation.z = 0.2 + Math.sin(t * 1.1 - i * 0.55) * 0.13 })
-    const blink = t % 5.3 < 0.16 ? 0.08 : 1
+    // Being petted: eyes shut, head up, hearts.
+    this.petted += dt
+    const bliss = this.petted < 3.2
+    if (bliss) this.cat.head.rotation.x = -0.25 + Math.sin(t * 3) * 0.06
+    this.hearts.forEach((s, i) => { const k = (this.petted - i * 0.28) / 2; s.visible = k > 0 && k < 1; if (s.visible) { s.position.set(Math.sin(i * 2.4 + k * 3) * 4, 17 + k * 11, 3); s.scale.setScalar(2.4 * Math.sin(k * Math.PI) + 0.4); s.material.opacity = 1 - k } })
+    const blink = bliss || t % 5.3 < 0.16 ? 0.08 : 1
     for (const e of this.cat.eyes) e.scale.y = blink
   }
 
@@ -155,15 +167,22 @@ export class Surroundings {
       city(g, true)
     })
     const m = new THREE.ShaderMaterial({
-      uniforms: { day: { value: day }, dark: { value: night }, night: { value: 0 }, t: { value: 0 } },
+      uniforms: { day: { value: day }, dark: { value: night }, night: { value: 0 }, t: { value: 0 }, rain: { value: 0 }, snow: { value: 0 }, flash: { value: 0 } },
       vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-      fragmentShader: `uniform sampler2D day, dark; uniform float night, t; varying vec2 u;
+      fragmentShader: `uniform sampler2D day, dark; uniform float night, t, rain, snow, flash; varying vec2 u;
+        float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
         void main(){ vec3 a = texture2D(day, u).rgb, b = texture2D(dark, u).rgb;
           // Now and then a shooting star.
           float n = floor(t / 9.), f = fract(t / 9.) * 9.; vec2 from = vec2(fract(sin(n * 12.9) * 43758.5) * .6 + .1, .8 + fract(sin(n * 7.3) * 9631.) * .15);
           vec2 d = u - from - vec2(.34, -.13) * f; float along = dot(d, normalize(vec2(-.34, .13))); float off = abs(dot(d, normalize(vec2(.13, .34))));
           b += vec3(1., .95, .85) * smoothstep(.0022, 0., off) * smoothstep(0., .004, along) * smoothstep(.11, 0., along) * step(f, .9);
-          gl_FragColor = vec4(mix(a, b, night), 1.);
+          vec3 c = mix(a, b, night);
+          float wet = max(rain, snow);
+          c = mix(c, mix(vec3(.62, .68, .72), vec3(.1, .11, .2), night) * (.55 + .45 * dot(c, vec3(.4))), wet * (u.y * .55 + .2)); // low cloud
+          if (rain > .01) for (int i = 0; i < 3; i++) { float k = float(i), w = 90. + k * 50.; vec2 p = vec2(u.x * w + u.y * 7., u.y * (5. + k * 2.) + t * (5.5 + k * 1.6)); float n = h1(floor(p.x) + k * 31.); p.y += n * 17.; c += vec3(.6, .7, .8) * smoothstep(.42, .5, fract(p.x)) * smoothstep(.58, .5, fract(p.x)) * smoothstep(.0, .3, fract(p.y)) * smoothstep(.55, .3, fract(p.y)) * step(.45, n) * rain * .3; }
+          if (snow > .01) for (int i = 0; i < 4; i++) { float k = float(i), g = 16. + k * 11.; vec2 p = vec2(u.x * g * 2. + sin(t * .5 + k * 2. + u.y * 6.) * .5, u.y * g + t * (1.1 + k * .25)), id = floor(p); float n = h1(id.x * 3.1 + id.y * 17.7 + k * 7.); vec2 f = fract(p) - .5 - (vec2(n, h1(n * 91.)) - .5) * .6; c += vec3(.95) * smoothstep(.16, .04, length(f)) * step(.5, n) * snow * .8; }
+          c += vec3(.75, .78, 1.) * flash * (.35 + u.y * .5);
+          gl_FragColor = vec4(c, 1.);
           #include <colorspace_fragment>
         }`,
     })
@@ -272,8 +291,10 @@ export class Surroundings {
     ;[h / 12, m / 60, s / 60].forEach((f, i) => { this.hands[i].rotation.z = -f * Math.PI * 2 })
   }
 
+  pet() { this.petted = 0 }
+
   private sillCat() {
-    const g = new THREE.Group(), fur = new THREE.MeshPhongMaterial({ color: 0x2b2a33, shininess: 18 }), pink = mat(0xd98f8f)
+    const g = this.catBody, fur = new THREE.MeshPhongMaterial({ color: 0x2b2a33, shininess: 18 }), pink = mat(0xd98f8f)
     const ball = (m: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number, to: THREE.Object3D = g) => { const o = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 22), m); o.position.set(x, y, z); o.scale.set(sx, sy, sz); to.add(o); return o }
     ball(fur, 0, 5.2, -0.6, 4.5, 5.4, 4.7); ball(fur, 0, 8.4, 0.3, 3.7, 5.6, 3.6); ball(fur, 0, 11.3, 0.8, 2.6, 3.2, 2.5)
     for (const s of [-1, 1]) { ball(fur, s * 1.5, 3, 3, 1.05, 3.6, 1.1); ball(fur, s * 1.5, 0.6, 3.9, 1.25, 0.8, 1.7); ball(fur, s * 3.2, 1.6, 0.8, 2, 2, 3.2) }
@@ -288,6 +309,9 @@ export class Surroundings {
     g.add(head)
     let at: THREE.Object3D = new THREE.Group(); at.position.set(3.4, 1, -2.4); at.rotation.z = -1.5; g.add(at)
     for (let i = 0; i < 9; i++) { const seg = new THREE.Group(); seg.position.y = i ? 1.3 : 0; ball(fur, 0, 0.65, 0, 0.82 - i * 0.02, 1.5, 0.82 - i * 0.02, seg); at.add(seg); this.cat.tail.push(seg); at = seg }
+    const heart = canvasTexture(64, 64, (q) => { q.fillStyle = '#ff5f7e'; q.beginPath(); q.moveTo(32, 56); q.bezierCurveTo(4, 36, 4, 12, 19, 10); q.bezierCurveTo(27, 9, 32, 16, 32, 20); q.bezierCurveTo(32, 16, 37, 9, 45, 10); q.bezierCurveTo(60, 12, 60, 36, 32, 56); q.fill() })
+    for (let i = 0; i < 6; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: heart, transparent: true, depthWrite: false })); s.visible = false; s.raycast = () => {}; g.add(s); this.hearts.push(s) }
+    g.traverse((o) => { o.userData.cat = true })
     g.position.set(31, WIN.y0, BACK + 7); g.rotation.y = -0.25; g.scale.setScalar(1.1)
     this.group.add(g)
   }

@@ -3,12 +3,14 @@ import '@fontsource/barlow-semi-condensed/600.css'
 import '@fontsource/red-hat-mono/400.css'
 import '@fontsource/red-hat-mono/700.css'
 import './style.css'
-import { ROOM_RE, TOYS, type Look, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
+import { MATS, ROOM_RE, TOYS, WEATHERS, type Look, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
 import { Sound, Voice } from './audio.ts'
 import { Pin, readable } from './pin.ts'
 import { savedOutfit, wardrobe } from './wardrobe.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
+import { beatOf } from './radio.ts'
+import { shrink } from './panels/picture.ts'
 import { Toys } from './toys.ts'
 import { awareness, DEMO, doc, invite, Presence, provider, roomName, windows } from './net.ts'
 import { Stage } from './scene.ts'
@@ -79,7 +81,46 @@ const drawLight = () => {
   lightButton.title = stage.evening ? 'Back to daylight' : 'Turn on the lamp'
   lightButton.setAttribute('aria-label', lightButton.title)
 }
-settings.observe(drawLight); drawLight()
+const chips = (label: string, all: [string, string][], key: string, first: string, swatch = false) => {
+  const row = h('div', { class: 'chips', role: 'group', 'aria-label': label }, ...all.map(([name, value]) => h('button', { type: 'button', class: swatch ? 'swatch' : '', title: name, 'aria-label': name, 'data-v': value, style: swatch ? `--ink:${value}` : undefined, onclick: () => settings.set(key, value) }, swatch ? null : name)))
+  const mark = () => { const now = all.some(([, v]) => v === settings.get(key)) ? settings.get(key) : first; for (const b of row.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === now)); return now as string }
+  return { row, mark }
+}
+const sky = chips('Weather', [['Clear', 'clear'], ['Rain', 'rain'], ['Snow', 'snow']], 'weather', 'clear'), mats = chips('Mat', Object.entries(MATS), 'mat', MATS.Green, true)
+const dayKeys = h('div', { class: 'chips', role: 'group', 'aria-label': 'Time of day' }, ...[['Day', false], ['Evening', true]].map(([n, v]) => h('button', { type: 'button', onclick: () => settings.set('evening', v) }, String(n))))
+const lookMenu: HTMLDetailsElement = h('details', { class: 'list look' }, h('summary', { class: 'icon', title: 'Change the room', 'aria-label': 'Change the room' }, icon('room')), h('div', { class: 'popover' }, h('b', {}, 'Light'), dayKeys, h('b', {}, 'Weather'), sky.row, h('b', {}, 'Mat'), mats.row, h('small', {}, 'Everyone in the room sees the same.')))
+let painted: string = MATS.Green, pets: number | null = null
+const drawLook = () => {
+  drawLight()
+  ;[...dayKeys.children].forEach((b, i) => b.setAttribute('aria-pressed', String(!!i === stage.evening)))
+  stage.weather = WEATHERS.find((w) => w === sky.mark()) ?? 'clear'
+  const m = mats.mark()
+  if (m !== painted) stage.desk.paint.mat((painted = m))
+  const n = Number(settings.get('pets')) || 0
+  if (pets !== null && n !== pets) { stage.around.pet(); sound?.meow(31, 12, -70) }
+  pets = n
+}
+settings.observe(drawLook); drawLook()
+controls.pet = () => settings.set('pets', (Number(settings.get('pets')) || 0) + 1)
+stage.thunder = () => sound?.thunder(0, 30, -90)
+toys.beat = () => (room.playing === null ? null : beatOf(room.playing))
+
+// Time to get into position, then a flash.
+room.takePhoto = (id) => {
+  controls.leave()
+  const count = h('div', { class: 'countdown', role: 'status' }, '3')
+  document.body.append(count)
+  let n = 3
+  const timer = setInterval(() => {
+    if (--n > 0) { count.textContent = String(n); return }
+    clearInterval(timer)
+    const shot = stage.photo(), src = shrink(shot, shot.width, shot.height), c = stage.camera.position
+    count.textContent = ''; count.classList.add('flash'); setTimeout(() => count.remove(), 450)
+    sound?.shutter(c.x, c.y, c.z)
+    const w = room.get(id)
+    if (w && src) { w.set('src', src); toast('Got it. The photo is in its frame.') }
+  }, 900)
+}
 let setup: HTMLDialogElement | null = null
 if (DEMO) setup = (await import('./demo/setup.ts')).setupDialog()
 
@@ -106,7 +147,7 @@ const ping = h('span', { class: 'ping' })
 const micButton = h('button', { type: 'button', class: 'icon', 'aria-pressed': 'false', 'aria-label': 'Microphone', title: 'Turn on microphone' }, icon('micoff'))
 const soundButton = h('button', { type: 'button', class: 'icon', 'aria-pressed': 'true', 'aria-label': 'Sound', title: 'Mute the room' }, icon('sound'))
 const aboveButton = h('button', { type: 'button', class: 'tool', onclick: () => controls.above() }, icon('above'), h('span', {}, 'From above'))
-const NAMES: Record<WindowType, string> = { terminal: 'Terminal', document: 'Document', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', browser: 'Web page', agent: 'Agent' }
+const NAMES: Record<WindowType, string> = { terminal: 'Terminal', document: 'Document', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', checklist: 'Checklist', poll: 'Poll', picture: 'Picture', radio: 'Radio', calculator: 'Calculator', browser: 'Web page', agent: 'Agent' }
 
 function drawPeople() {
   people.replaceChildren(
@@ -147,17 +188,29 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
   h('dl', {}, ...([
     ['W A S D', 'Walk. Hold Shift to run'], ['Q E', 'Turn'], ['Drag', 'Look around'], ['Click the mat', 'Walk there'],
     ['Click a window', 'Go to it and use it'], ['Esc', 'Step back. In a terminal, use the Step back button'],
-    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'], ['Pin button', 'Change how you look to others'],
+    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'], ['Click the cat', 'Pet it'], ['Pin button', 'Change how you look to others'],
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
   h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'),
     DEMO && h('button', { type: 'button', onclick: () => { if (confirm('Clear this demo and put everything back as it was?')) startOver() } }, 'Start over')))
 
-const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', ball: 'Beach ball', duck: 'Duck', car: 'Wind-up car', rocket: 'Rocket', top: 'Spinning top', die: 'Die', xylophone: 'Xylophone', lantern: 'Lantern', drum: 'Drum', robot: 'Robot', ufo: 'UFO', fireworks: 'Fireworks', bubbles: 'Bubble machine', jackbox: 'Jack-in-the-box', magicball: 'Magic ball', snowglobe: 'Snow globe', plant: 'Plant' }
-const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summary', { class: 'tool' }, icon('toys'), h('span', {}, 'Toys')), h('div', { class: 'popover up' },
+const MAIN: WindowType[] = ['terminal', 'document', 'note', 'whiteboard', 'agent']
+function spawner(type: WindowType) {
+  return h('button', { type: 'button', class: 'tool', onclick: () => {
+    if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
+    moreMenu.open = false
+    controls.leave()
+    controls.goTo(room.spawn(type, controls.spot()))
+  } }, icon(type), h('span', {}, NAMES[type]))
+}
+const moreMenu: HTMLDetailsElement = h('details', { class: 'list tray more' }, h('summary', { class: 'tool' }, icon('more'), h('span', {}, 'More')), h('div', { class: 'popover up' }))
+moreMenu.querySelector('.popover')!.append(...WINDOW_TYPES.filter((t) => !MAIN.includes(t)).map(spawner))
+const TOY_NAMES: Record<ToyKind, string> = { marble: 'Marble', ball: 'Beach ball', duck: 'Duck', car: 'Wind-up car', rocket: 'Rocket', top: 'Spinning top', die: 'Die', xylophone: 'Xylophone', lantern: 'Lantern', drum: 'Drum', robot: 'Robot', ufo: 'UFO', fireworks: 'Fireworks', bubbles: 'Bubble machine', jackbox: 'Jack-in-the-box', magicball: 'Magic ball', snowglobe: 'Snow globe', train: 'Train set', bowling: 'Bowling', cradle: 'Cradle', cube: 'Puzzle cube', dinosaur: 'Dinosaur', balloon: 'Hot-air balloon', disco: 'Disco ball', gumball: 'Gumball machine', plant: 'Plant' }
+const toyMenu: HTMLDetailsElement = h('details', { class: 'list tray toys' }, h('summary', { class: 'tool' }, icon('toys'), h('span', {}, 'Toys')), h('div', { class: 'popover up' },
   ...TOYS.map((kind) => h('button', { type: 'button', onclick: () => {
     if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
     controls.leave()
     const [x, z] = controls.nearby()
+    toyMenu.open = false // or it would cover the toy
     if (!toys.add(kind, x, z)) toast('There are enough toys out. Put some away first.')
   } }, TOY_NAMES[kind])),
   h('p', {}, 'Tap a toy, or walk into it. Drag one off the mat to put it away.'),
@@ -165,20 +218,16 @@ const toyMenu: HTMLDetailsElement = h('details', { class: 'list toys' }, h('summ
 
 hud.append(
   h('div', { class: 'top' }, DEMO ? h('strong', {}, 'demo') : roomsMenu, list, back),
-  h('div', { class: 'top right' }, ping, h('button', { type: 'button', class: 'icon', title: 'Change your pin', 'aria-label': 'Change your pin', onclick: () => openCloset() }, icon('pin')), lightButton, soundButton, DEMO ? null : micButton,
+  h('div', { class: 'top right' }, ping, h('button', { type: 'button', class: 'icon', title: 'Change your pin', 'aria-label': 'Change your pin', onclick: () => openCloset() }, icon('pin')), lookMenu, lightButton, soundButton, DEMO ? null : micButton,
     DEMO && h('button', { type: 'button', class: 'code', onclick: () => setup?.showModal() }, 'Start a server'),
     DEMO ? h('a', { class: 'code source', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(invite()); toast('Invite link copied. Anyone who has it can use the terminals in this room.') } catch { prompt('Copy this link', invite()) }
     } }, 'Invite'),
     h('button', { type: 'button', onclick: () => help.showModal() }, 'Help')),
   h('nav', { class: 'ruler', 'aria-label': 'Add to the room' },
-    ...WINDOW_TYPES.map((type) => h('button', { type: 'button', class: 'tool', onclick: () => {
-      if (!DEMO && !provider.synced) return toast('Still connecting. Try again in a moment.')
-      controls.leave()
-      controls.goTo(room.spawn(type, controls.spot()))
-    } }, icon(type), h('span', {}, NAMES[type]))), toyMenu, h('hr'), aboveButton),
+    ...MAIN.map(spawner), moreMenu, toyMenu, h('hr'), aboveButton),
   help)
-document.addEventListener('pointerdown', (e) => { for (const d of [list, roomsMenu, toyMenu]) if (d.open && !d.contains(e.target as Node)) d.open = false })
+document.addEventListener('pointerdown', (e) => { for (const d of [list, roomsMenu, toyMenu, moreMenu, lookMenu]) if (d.open && !d.contains(e.target as Node)) d.open = false })
 if (setup) hud.after(setup)
 addEventListener('keydown', (e) => { if (e.key === '?' && !typing() && me && !document.activeElement?.closest('.face')) help.showModal() })
 
@@ -256,6 +305,8 @@ function draw(now: number) {
   last = now
   stage.update(dt)
   toys.update(dt)
+  stage.around.beat = toys.beat()
+  sound?.rain(stage.around.weather.rain, 0, 25, -76)
   room.update(dt)
   controls.update(dt)
   walked(0, stage.camera.position.x, stage.camera.position.z, controls.mode === 'walk')

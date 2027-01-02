@@ -6,6 +6,13 @@ import { FACE, NOTE_COLORS, onMat, PX_PER_M, windowY, type WindowType } from '..
 import { Clip } from './characters.ts'
 import { calm, h, icon, toast } from './dom.ts'
 import { awareness, doc, windows, type Win } from './net.ts'
+import { freshParts } from '../shared/windows.ts'
+import { calculatorPanel } from './panels/calculator.ts'
+import { checklistPanel } from './panels/checklist.ts'
+import { picturePanel } from './panels/picture.ts'
+import { pollPanel } from './panels/poll.ts'
+import { radioPanel } from './panels/radio.ts'
+import { Tuner } from './radio.ts'
 import { notePanel } from './panels/note.ts'
 import { timerPanel } from './panels/timer.ts'
 import { ease, holeMaterial, turn, type Stage } from './scene.ts'
@@ -19,8 +26,8 @@ import { whiteboardPanel } from './panels/whiteboard.ts'
 export interface Panel { body: HTMLElement; tools?: (HTMLElement | null)[]; title?: HTMLElement; focus?: () => void; dispose?: () => void; type?: (s: string) => boolean }
 export interface PanelContext { id: string; win: Win; room: Room }
 
-const PANELS: Record<WindowType, (c: PanelContext) => Panel> = { terminal: terminalPanel, document: documentPanel, whiteboard: whiteboardPanel, browser: browserPanel, note: notePanel, timer: timerPanel, agent: agentPanel }
-const CASE: Record<WindowType, number> = { terminal: 0x26302e, document: 0xf3f4ef, whiteboard: 0xb4bfbf, browser: 0x2f55a4, note: 0xf3e3a0, timer: 0xc2371f, agent: 0xf3cf57 }
+const PANELS: Record<WindowType, (c: PanelContext) => Panel> = { terminal: terminalPanel, document: documentPanel, whiteboard: whiteboardPanel, browser: browserPanel, note: notePanel, timer: timerPanel, checklist: checklistPanel, poll: pollPanel, picture: picturePanel, radio: radioPanel, calculator: calculatorPanel, agent: agentPanel }
+const CASE: Record<WindowType, number> = { terminal: 0x26302e, document: 0xf3f4ef, whiteboard: 0xb4bfbf, browser: 0x2f55a4, note: 0xf3e3a0, timer: 0xc2371f, checklist: 0xf3f4ef, poll: 0x8a5a9e, picture: 0x7a4f2c, radio: 0x2f9c95, calculator: 0x32383c, agent: 0xf3cf57 }
 const screen = holeMaterial(false), paper = holeMaterial(true)
 const handleGeo = new THREE.CapsuleGeometry(0.035, 0.5, 6, 16).rotateZ(Math.PI / 2)
 
@@ -34,6 +41,11 @@ export class Room {
   brain = ''
   onBrain = new Set<() => void>()
   sound: Sound | null = null
+  /** Photographs the room from where you stand, and hangs the result in a picture. */
+  takePhoto: (id: string) => void = () => {}
+  /** The station someone is playing, if any, for lights that keep time. */
+  playing: number | null = null
+  private tuners = new Map<string, Tuner>()
   ask: (id: string, text: string) => void = () => {}
   stop: (id: string) => void = () => {}
   changed: () => void = () => {}
@@ -86,7 +98,7 @@ export class Room {
 
     const [mw, mh] = [w / PX_PER_M, hgt / PX_PER_M]
     const group = new THREE.Group()
-    const cover = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), type === 'terminal' || type === 'browser' ? screen : paper)
+    const cover = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), ['terminal', 'browser', 'picture', 'radio', 'calculator'].includes(type) ? screen : paper)
     cover.userData.face = id
     const thick = type === 'document' || type === 'agent' || type === 'note' ? 0.03 : 0.07
     const slab = new THREE.Mesh(new RoundedBoxGeometry(mw + 0.05, mh + 0.05, thick, 4, 0.014), new THREE.MeshPhysicalMaterial({ color: CASE[type], roughness: 0.4, clearcoat: type === 'document' || type === 'note' ? 0 : 0.8, clearcoatRoughness: 0.2 }))
@@ -126,6 +138,7 @@ export class Room {
     it.css.element.remove()
     it.group.traverse((o) => { if (o instanceof THREE.Mesh) { if (o.geometry !== handleGeo) o.geometry.dispose(); if (o.material !== screen && o.material !== paper) o.material.dispose() } })
     this.items.delete(id)
+    this.tuners.get(id)?.stop(); this.tuners.delete(id)
     this.clips.get(id)?.dispose()
     this.clips.delete(id)
   }
@@ -134,15 +147,11 @@ export class Room {
     const id = crypto.randomUUID().slice(0, 8)
     const used = new Set([...windows.values()].map((w) => w.get('title')))
     const names = ['Owl', 'Gem', 'Regal', 'Banjo', 'Eureka', 'Ideal', 'Niagara', 'Rinklip']
-    const title = { terminal: 'Terminal', document: 'untitled.md', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', browser: 'Web page', agent: names.find((n) => !used.has(n)) ?? 'Clip' }[type]
+    const title = { terminal: 'Terminal', document: 'untitled.md', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', checklist: 'To do', poll: 'Poll', picture: 'Picture', radio: 'Radio', calculator: 'Calculator', browser: 'Web page', agent: names.find((n) => !used.has(n)) ?? 'Clip' }[type]
     const w: Win = new Y.Map()
     const fields: Record<string, unknown> = { type, title, ...at, y: windowY(type), createdAt: Date.now(), by: awareness.getLocalState()?.user?.name ?? '' }
-    if (type === 'document' || type === 'note') fields.text = new Y.Text()
+    Object.assign(fields, freshParts(type))
     if (type === 'note') fields.color = Object.values(NOTE_COLORS)[windows.size % 4]
-    if (type === 'timer') Object.assign(fields, { ends: 0, left: 5 * 60_000 })
-    if (type === 'whiteboard') fields.strokes = new Y.Array()
-    if (type === 'browser') fields.url = ''
-    if (type === 'agent') Object.assign(fields, { messages: new Y.Array(), holding: new Y.Map(), status: 'idle', at: null })
     doc.transact(() => { for (const [k, v] of Object.entries(fields)) w.set(k, v); windows.set(id, w) })
     return id
   }
@@ -226,6 +235,14 @@ export class Room {
       group.scale.setScalar(pop); css.scale.setScalar(pop)
       group.rotation.z = calm ? 0 : Math.sin(it.shake * 46) * Math.min(it.shake, 1) * 0.045
       css.position.copy(group.position).multiplyScalar(PX_PER_M); css.rotation.copy(group.rotation)
+    }
+    this.playing = null
+    for (const [id, it] of this.items) if (it.win.get('type') === 'radio') {
+      const n = Number(it.win.get('station')), station = it.win.get('on') === true && Number.isInteger(n) && n >= 0 ? n % 3 : null, was = this.tuners.get(id), { x, y, z } = it.group.position
+      if (station !== null) this.playing = station
+      if (was && was.station !== station) { was.stop(); this.tuners.delete(id) }
+      if (station !== null && this.sound && !this.tuners.has(id)) this.tuners.set(id, new Tuner(this.sound, station, x, y, z))
+      this.tuners.get(id)?.move(x, y, z)
     }
     for (const [id, clip] of this.clips) {
       const win = this.get(id)

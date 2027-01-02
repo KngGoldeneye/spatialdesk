@@ -57,6 +57,8 @@ TOOLS = [
           ["name", "content"], name={"type": "string", "description": "File name such as notes.md"}, content=_S),
     _tool("add_note", "Stick a short note in the room, 600 characters at most.", ["text"], text=_S,
           color={"type": "string", "enum": ["Yellow", "Pink", "Blue", "Green"]}),
+    _tool("make_checklist", "Put a new checklist in the room, for steps or things to do.", ["title", "items"], title=_S,
+          items={"type": "array", "items": _S}),
     _tool("run_command", "Type a bash command into a terminal window and wait for its output. The working directory is "
           "/workspace, which holds every document in the room. The sandbox usually has no network.",
           ["command"], command=_S, terminal={"type": "string", "description": "Terminal id. Leave out to use the one handed to you, or the nearest."},
@@ -83,6 +85,7 @@ def label(name, args):
         "write_document": f"Rewrote {doc}",
         "create_document": f"Created {a.get('name', 'a document')}",
         "add_note": "Left a note",
+        "make_checklist": f"Made a checklist: {a.get('title', '')}",
         "run_command": f"$ {a.get('command', '')}",
         "read_whiteboard": f"Looked at {a.get('whiteboard', '')}",
         "draw": f"Drew on {a.get('whiteboard', '')}",
@@ -131,7 +134,7 @@ class Task:
         held = [w for w in self.room if w["handed_to_you"]]
         return (
             f"You are {self.name}, a binder clip who works alongside people in SpatialDesk, a shared 3D room. "
-            "Windows float in the room: documents, notes, terminals, whiteboards, timers and web pages. Everyone sees what you type, live.\n"
+            "Windows float in the room: documents, notes, terminals, whiteboards, checklists, polls, timers, pictures and web pages. Everyone sees what you type, live.\n"
             f"{self.by} is talking to you. When they say \"this\", they mean what they handed you.\n"
             f"Handed to you: {json.dumps(held) if held else 'nothing yet'}\n"
             f"Everything in the room: {json.dumps(self.room)}\n\n"

@@ -1,13 +1,16 @@
 /** Wire formats and room vocabulary shared by the browser and the server. */
 
-export type WindowType = 'terminal' | 'document' | 'note' | 'whiteboard' | 'browser' | 'timer' | 'agent'
-export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whiteboard', 'browser', 'timer', 'agent']
+export type WindowType = 'terminal' | 'document' | 'note' | 'whiteboard' | 'browser' | 'timer' | 'checklist' | 'poll' | 'picture' | 'radio' | 'calculator' | 'agent'
+export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whiteboard', 'browser', 'timer', 'checklist', 'poll', 'picture', 'radio', 'calculator', 'agent']
 export const NOTE_COLORS = { Yellow: '#f9dc6b', Pink: '#f6b3ab', Blue: '#aed3ec', Green: '#b9dfb4' }
 
 /** Small things to play with. They are not windows, and live in a map of their own. */
-export const TOYS = ['marble', 'ball', 'duck', 'car', 'rocket', 'top', 'die', 'xylophone', 'lantern', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe', 'plant'] as const
+export const TOYS = ['marble', 'ball', 'duck', 'car', 'rocket', 'top', 'die', 'xylophone', 'lantern', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe', 'train', 'bowling', 'cradle', 'cube', 'dinosaur', 'balloon', 'disco', 'gumball', 'plant'] as const
 export type ToyKind = (typeof TOYS)[number]
 export const MAX_TOYS = 40
+
+export const WEATHERS = ['clear', 'rain', 'snow'] as const
+export const MATS = { Green: '#35705f', Blue: '#2f5480', Plum: '#6b3a5c', Charcoal: '#32383c', Sand: '#8a7350' }
 
 /** Half the width and depth of the cutting mat, in metres. Nobody and nothing goes past its edge. */
 export const MAT = { x: 20, z: 14 }
@@ -25,6 +28,11 @@ export const FACE: Record<WindowType, [number, number]> = {
   whiteboard: [960, 600],
   browser: [1024, 680],
   timer: [360, 290],
+  checklist: [400, 480],
+  poll: [400, 440],
+  picture: [600, 480],
+  radio: [480, 290],
+  calculator: [320, 460],
   agent: [440, 600],
 }
 export const WHITEBOARD_HEADER = 44

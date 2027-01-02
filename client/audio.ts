@@ -82,6 +82,25 @@ export class Sound {
   warble(x: number, y: number, z: number) { for (let i = 0; i < 14; i++) this.tone(x, y, z, 'sine', i % 2 ? 620 + i * 22 : 420 + i * 22, i % 2 ? 420 + i * 22 : 620 + i * 22, 0.2, 0.09, i * 0.2) }
   /** Pop goes the weasel, more or less. */
   jingle(x: number, y: number, z: number) { [523, 523, 587, 587, 659, 784, 659, 523].forEach((f, i) => this.tone(x, y, z, 'triangle', f, f, 0.15, 0.16, i * 0.155)); this.tone(x, y, z, 'sawtooth', 180, 900, 0.22, 0.16, 1.3) }
+  whistle(x: number, y: number, z: number) { for (const [d, l] of [[0, 0.22], [0.32, 0.6]]) for (const f of [622, 740, 932]) this.tone(x, y, z, 'triangle', f, f * 0.985, l, 0.09, d) }
+  strike(x: number, y: number, z: number) { this.burst(x, y, z, 320, 0.95, 0.5); setTimeout(() => { for (let i = 0; i < 9; i++) this.tone(x, y, z, 'triangle', 700 + Math.random() * 900, 380, 0.09, 0.2, Math.random() * 0.3) }, 820) }
+  clacks(x: number, y: number, z: number) { for (let i = 0; i < 12; i++) this.tone(x, y, z, 'sine', 2900, 2500, 0.05, 0.3 * 0.86 ** i, 0.69 + i * 0.683) }
+  clicks(x: number, y: number, z: number) { for (let i = 0; i < 14; i++) this.tone(x, y, z, 'square', 420, 210, 0.035, 0.07, 0.2 + i / 2.6) }
+  growl(x: number, y: number, z: number) { for (const f of [92, 138, 71]) this.tone(x, y, z, 'sawtooth', f * 1.5, f * 0.7, 1.3, 0.2); this.burst(x, y, z, 900, 1.2, 0.3) }
+  private patter: GainNode | null = null
+  /** Rain on the window, as loud as the rain is heavy. */
+  rain(level: number, x: number, y: number, z: number) {
+    if (!this.patter) {
+      if (level < 0.02) return
+      const s = new AudioBufferSourceNode(this.ctx, { buffer: this.hiss(), loop: true }), f = new BiquadFilterNode(this.ctx, { type: 'bandpass', frequency: 1500, Q: 0.4 })
+      this.patter = new GainNode(this.ctx, { gain: 0 })
+      s.connect(f).connect(this.patter).connect(this.panner(x, y, z, 30)); s.start()
+    }
+    this.patter.gain.setTargetAtTime(level * 0.28, this.ctx.currentTime, 0.3)
+  }
+  thunder(x: number, y: number, z: number) { const go = () => { this.burst(x, y, z, 240, 3.2, 1, 40); this.burst(x, y, z, 110, 4, 1, 40) }; setTimeout(go, 700) }
+  meow(x: number, y: number, z: number) { if (!this.muted) { this.tone(x, y, z, 'sawtooth', 520, 880, 0.18, 0.5); this.tone(x, y, z, 'sawtooth', 860, 430, 0.42, 0.45, 0.16); for (let i = 0; i < 26; i++) this.tone(x, y, z, 'sine', 58, 44, 0.07, 0.9, 0.9 + i * 0.09) } }
+  shutter(x: number, y: number, z: number) { this.burst(x, y, z, 5200, 0.05, 0.5); this.tone(x, y, z, 'square', 1500, 700, 0.03, 0.12, 0.07) }
   ratchet(x: number, y: number, z: number) { for (let i = 0; i < 9; i++) this.tone(x, y, z, 'square', 300 + i * 22, 240, 0.03, 0.05, i * 0.07) }
   roar(x: number, y: number, z: number) {
     if (this.muted || this.ctx.state !== 'running') return
@@ -93,7 +112,7 @@ export class Sound {
     s.start(); s.stop(t + 3.5)
   }
   private hissing: AudioBuffer | null = null
-  private hiss() {
+  hiss() {
     if (this.hissing) return this.hissing
     const b = (this.hissing = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate)), d = b.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1

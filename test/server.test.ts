@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 import { WebSocket } from 'ws'
@@ -151,6 +151,13 @@ test('nothing leaves the mat, and broken or endless toys are put away', async ()
   await until(() => toys.size === 1 && toys.has('good'), 'clean-up')
   r.doc.transact(() => { for (let i = 0; i < 60; i++) toys.set('t' + i, toy({})) })
   await until(() => toys.size === 40, 'the limit')
+})
+
+test('a room with a damaged file is refused, and the rest carry on', async () => {
+  mkdirSync(path.join(desk.data, 'rooms', 'damaged'), { recursive: true })
+  writeFileSync(path.join(desk.data, 'rooms', 'damaged', 'room.bin'), Buffer.from([1, 2, 3, 255, 255, 9]))
+  expect(await closeCode(`${desk.ws}/sync/damaged?key=${KEY}`)).toBe(1011)
+  expect((await desk.join('healthy')).windows.size).toBe(4)
 })
 
 test('a room stops growing at its limit, says so, and can still be tidied', async () => {

@@ -6,8 +6,9 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { WebSocket } from 'ws'
-import { COLOR_RE, MAX_TOYS, NOTE_COLORS, onMat, POSE_DOWN, POSE_UP, tidyLook, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
+import { COLOR_RE, MAX_TOYS, onMat, POSE_DOWN, POSE_UP, tidyLook, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
 import { STARTER } from '../shared/starter.ts'
+import { freshParts, isSound } from '../shared/windows.ts'
 import { config } from './config.ts'
 import { FileMirror } from './files.ts'
 import { Terminal } from './terminals.ts'
@@ -81,12 +82,7 @@ export class Room {
       const w = this.windows.get(id) as Win
       if (!(w instanceof Y.Map) || !WINDOW_TYPES.includes(w.get('type')) || typeof w.get('title') !== 'string') return true
       if (!['x', 'y', 'z', 'ry'].every((k) => num(w.get(k)))) return true
-      switch (w.get('type') as WindowType) {
-        case 'note': case 'document': return !(w.get('text') instanceof Y.Text)
-        case 'whiteboard': return !(w.get('strokes') instanceof Y.Array)
-        case 'agent': return !(w.get('messages') instanceof Y.Array && w.get('holding') instanceof Y.Map)
-        default: return false
-      }
+      return !isSound(w.get('type'), w)
     })
     const stray = [...ids].flatMap((id) => {
       const w = bad.includes(id) ? undefined : this.windows.get(id)
@@ -121,13 +117,12 @@ export class Room {
     const used = new Set([...this.windows.values()].map((v) => v.get('title')))
     const title = o.title ?? (type === 'agent' ? CLIP_NAMES.find((n) => !used.has(n)) ?? 'Clip' : type)
     for (const [k, v] of Object.entries({ type, title, x: o.x, y: windowY(type), z: o.z, ry: o.ry, createdAt: Date.now() + this.windows.size, by: o.by ?? '' })) w.set(k, v)
-    if (type === 'document' || type === 'note') w.set('text', new Y.Text(o.text ?? ''))
-    if (type === 'note') w.set('color', o.color ?? NOTE_COLORS.Yellow)
-    if (type === 'timer') { w.set('ends', 0); w.set('left', 300_000) }
-    if (type === 'whiteboard') w.set('strokes', new Y.Array())
-    if (type === 'browser') w.set('url', '')
-    if (type === 'agent') { w.set('messages', new Y.Array()); w.set('holding', new Y.Map()); w.set('status', 'idle'); w.set('at', null) }
-    this.windows.set(id, w)
+    for (const [k, v] of Object.entries(freshParts(type))) w.set(k, v)
+    if (o.color) w.set('color', o.color)
+    this.doc.transact(() => {
+      this.windows.set(id, w)
+      if (o.text) (w.get('text') as Y.Text).insert(0, o.text) // only once it belongs to the room
+    })
     return id
   }
 

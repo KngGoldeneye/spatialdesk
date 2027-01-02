@@ -19,7 +19,8 @@ const KIND: Record<ToyKind, { r: number; go: number; drag: number }> = {
   marble: { r: 0.3, go: 1, drag: 1.1 }, ball: { r: 0.85, go: 1.35, drag: 0.8 }, duck: { r: 0.42, go: 0.45, drag: 1.1 }, car: { r: 0.3, go: 2.2, drag: 0.7 },
   rocket: { r: 0.3, go: 0.5, drag: 0.5 }, top: { r: 0.42, go: 0.25, drag: 0.4 }, die: { r: 0.34, go: 0.6, drag: 1.1 }, xylophone: { r: 0.5, go: 0, drag: 1 }, lantern: { r: 0.42, go: 0, drag: 1 }, plant: { r: 0.4, go: 0.12, drag: 1.1 },
   drum: { r: 0.5, go: 0, drag: 1 }, robot: { r: 0.45, go: 0.75, drag: 0.5 }, ufo: { r: 0.6, go: 0, drag: 1 }, fireworks: { r: 0.5, go: 0, drag: 1 }, bubbles: { r: 0.4, go: 0, drag: 1 },
-  jackbox: { r: 0.45, go: 0, drag: 1 }, magicball: { r: 0.46, go: 0.3, drag: 1.2 }, snowglobe: { r: 0.5, go: 0, drag: 1 },
+  jackbox: { r: 0.45, go: 0, drag: 1 }, train: { r: 1.5, go: 0, drag: 1 }, bowling: { r: 1, go: 0, drag: 1 }, cradle: { r: 0.6, go: 0, drag: 1 }, cube: { r: 0.4, go: 0, drag: 1 }, dinosaur: { r: 0.5, go: 0.7, drag: 0.5 }, balloon: { r: 0.3, go: 0, drag: 1 },
+  disco: { r: 0.4, go: 0, drag: 1 }, gumball: { r: 0.4, go: 0, drag: 1 }, magicball: { r: 0.46, go: 0.3, drag: 1.2 }, snowglobe: { r: 0.5, go: 0, drag: 1 },
 }
 const FLIGHT = 6.5 // seconds from lift-off to landing
 const BARS = [523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5]
@@ -125,7 +126,7 @@ function build(kind: ToyKind, id: string): THREE.Object3D {
       o.scale.set(0.5, 0.34, 1.1); o.rotation.set(-0.5 - ring * 0.25, -a + Math.PI / 2, 0, 'YXZ')
     }
   }
-  g.traverse((o) => { o.castShadow = o.receiveShadow = !o.userData.glow && !o.userData.flame && !o.userData.unlit; o.userData.toy = id; if (o.userData.pool || o.userData.halo || o.userData.part === 'beam' || o.userData.part === 'answer' || o.userData.part === 'snow') o.raycast = () => {} }) // light cannot be touched
+  g.traverse((o) => { o.castShadow = o.receiveShadow = !o.userData.glow && !o.userData.flame && !o.userData.unlit; o.userData.toy = id; if (o.userData.ghost || o.userData.pool || o.userData.halo || o.userData.part === 'beam' || o.userData.part === 'answer' || o.userData.part === 'snow') o.raycast = () => {} }) // light cannot be touched
   return g
 }
 const FACES: [number, THREE.Vector3][] = [[1, new THREE.Vector3(0, 1, 0)], [6, new THREE.Vector3(0, -1, 0)], [2, new THREE.Vector3(0, 0, 1)], [5, new THREE.Vector3(0, 0, -1)], [3, new THREE.Vector3(1, 0, 0)], [4, new THREE.Vector3(-1, 0, 0)]]
@@ -137,6 +138,7 @@ interface Item { toy: Y.Map<any>; kind: ToyKind; obj: THREE.Object3D; seen: numb
 export class Toys {
   items = new Map<string, Item>()
   sound: Sound | null = null
+  beat: () => number | null = () => null
   /** Called when a die that you rolled comes to rest. */
   rolled: (n: number) => void = () => {}
   private mine = new Set<string>()
@@ -163,7 +165,7 @@ export class Toys {
     }
     for (const [id, it] of this.items) if (toys.get(id) !== it.toy) {
       this.stage.scene.remove(it.obj)
-      it.obj.traverse((o) => { o.userData.label?.dispose(); if (o instanceof THREE.Mesh) { o.geometry.dispose(); if (o.material.map !== glowMap) o.material.map?.dispose(); o.material.dispose() } })
+      it.obj.traverse((o) => { o.userData.label?.dispose(); if (o instanceof THREE.Mesh) { o.geometry.dispose(); for (const m of [o.material].flat()) { if (m.map !== glowMap) m.map?.dispose(); m.dispose() } } })
       this.items.delete(id)
     }
   }
@@ -180,7 +182,14 @@ export class Toys {
     else if (kind === 'ufo') s?.warble(x, 1.2, z)
     else if (kind === 'jackbox') s?.jingle(x, 0.4, z)
     else if (kind === 'magicball' || kind === 'snowglobe') s?.chime(x, 0.5, z, kind === 'snowglobe' ? 1568 : 392)
-    else if (kind === 'bubbles') s?.ratchet(x, 0.4, z)
+    else if (kind === 'train') s?.whistle(x, 0.5, z)
+    else if (kind === 'bowling') s?.strike(x, 0.3, z)
+    else if (kind === 'cradle') s?.clacks(x, 0.5, z)
+    else if (kind === 'cube') s?.clicks(x, 0.5, z)
+    else if (kind === 'dinosaur') s?.growl(x, 0.8, z)
+    else if (kind === 'balloon') s?.roar(x, 1, z)
+    else if (kind === 'disco') s?.chime(x, 2, z, 1046)
+    else if (kind === 'gumball' || kind === 'bubbles') s?.ratchet(x, 0.4, z)
     else s?.knock(x, 0.3, z, { marble: 2100, ball: 260, top: 1500 }[kind as string] ?? 700)
   }
 
@@ -201,7 +210,7 @@ export class Toys {
   push(id: string, vx: number, vz: number, bar?: number) {
     const it = this.items.get(id)
     if (!it) return
-    if (it.kind === 'fireworks' && it.t < 6.5) return // one show at a time
+    if ((it.kind === 'fireworks' && it.t < 6.5) || (it.kind === 'bowling' && it.t < 5.6) || (it.kind === 'balloon' && it.t < 18) || (it.kind === 'cube' && it.t < 5.5)) return // one show at a time
     const w = KIND[it.kind].go, face = it.kind === 'xylophone' ? bar ?? Math.floor(Math.random() * 8) : it.kind === 'lantern' ? (num(it.toy.get('face')) + 1) % GLOWS.length : PICKS[it.kind] ? Math.floor(Math.random() * PICKS[it.kind]!) : 1 + Math.floor(Math.random() * 6)
     if (it.kind === 'rocket' && it.t < FLIGHT) return // already in the air
     if (it.kind === 'die') this.mine.add(id)
@@ -238,13 +247,19 @@ export class Toys {
   private smoke: { s: THREE.Sprite; age: number; life: number; float?: boolean }[] = []
   private bursts: { p: THREE.Points; v: Float32Array; age: number }[] = []
   private soap: THREE.Texture | null = null
-  private puff = (kind: 'bubble' | 'spark', x: number, y: number, z: number) => {
+  private puff = (kind: 'bubble' | 'spark' | 'smoke', x: number, y: number, z: number) => {
     if (this.smoke.length > 160) return
     const r = Math.random
     if (kind === 'spark') {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW(), color: 0xffcf7a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }))
       s.position.set(x, y, z); s.userData = { v: [0, -0.6, 0], size: [0.5, 0], glow: 0.9 }
       this.smoke.push({ s, age: 0, life: 0.6 }); this.stage.scene.add(s)
+      return
+    }
+    if (kind === 'smoke') {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOW(), color: 0xe8eced, transparent: true, depthWrite: false }))
+      s.position.set(x, y, z); s.userData = { v: [(r() - 0.5) * 0.3, 0.7, (r() - 0.5) * 0.3], size: [0.16, 0.7], glow: 0.5 }
+      this.smoke.push({ s, age: 0, life: 1.4 }); this.stage.scene.add(s)
       return
     }
     this.soap ??= canvasTexture(128, 128, (g) => {
@@ -321,7 +336,7 @@ export class Toys {
       let y = r
       const trick = TRICKS[kind]
       if (trick) {
-        y = trick.move({ obj, t, dt, face: num(toy.get('face')), moved, dx, dz, x: it.x, z: it.z, clock: this.clock, evening: this.stage.evening, puff: this.puff, burst: this.burst, boom: (bx, by, bz) => this.sound?.boom(bx, by, bz) })
+        y = trick.move({ obj, t, dt, face: num(toy.get('face')), moved, dx, dz, x: it.x, z: it.z, clock: this.clock, evening: this.stage.evening, beat: this.beat(), puff: this.puff, burst: this.burst, boom: (bx, by, bz) => this.sound?.boom(bx, by, bz) })
         obj.position.set(it.x, y, it.z)
         continue
       }

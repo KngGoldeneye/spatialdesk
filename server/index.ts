@@ -79,7 +79,9 @@ http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     wss.emit('connection', ws, req)
     // Browsers hide the status of a refused upgrade, so accept and say why with a close code.
     if (!timingSafeEqual(digest(url.searchParams.get('key') ?? ''), digest(key))) return ws.close(4003, 'bad key')
-    const r = room(name)
+    let r: Room
+    // A room that will not open, such as one with a damaged file, must not take the others down with it.
+    try { r = room(name) } catch (e) { console.error(`room ${name}: could not be opened`, e); return ws.close(1011, 'room failed') }
     if (kind === 'sync') r.attachSync(ws)
     else if (kind === 'presence') r.attachPresence(ws)
     else {

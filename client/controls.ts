@@ -27,6 +27,7 @@ export class Controls {
   private ray = new THREE.Raycaster()
   private grab: { id: string; dist: number; from: { x: number; z: number; ry: number } } | null = null
   private toy: { bar?: number; id: string; x: number; y: number; moved: boolean; over: boolean } | null = null
+  pet: () => void = () => {}
   /** Called once each time you walk into the edge of the mat. */
   edge: () => void = () => {}
   private atEdge = false
@@ -168,7 +169,8 @@ export class Controls {
     this.pan = null
     if (p.moved) return
     this.aim(e)
-    const hit = this.cast(this.room.touchable())
+    const hit = this.cast([...this.room.touchable(), this.stage.around.catBody])
+    if (hit?.object.userData.cat) return this.pet()
     if (hit?.object.userData.agent) return this.goTo(hit.object.userData.agent)
     if (this.mode === 'window') return this.leave()
     const floor = this.cast([this.stage.scene.getObjectByName('floor')!])
@@ -298,9 +300,9 @@ export class Controls {
       this.approach(cam, new THREE.Vector3(w.get('x') + Math.sin(ry) * d, y, w.get('z') + Math.cos(ry) * d), ry, 0, ease(9, dt))
     }
     if (this.grab) this.carry()
-    const hit = this.cast([...this.room.touchable(), ...this.toys.objects(), this.stage.scene.getObjectByName('floor')!])
+    const hit = this.cast([...this.room.touchable(), ...this.toys.objects(), this.stage.around.catBody, this.stage.scene.getObjectByName('floor')!])
     this.cursor = hit && hit.distance < 30 && Math.abs(this.pointer.x) <= 1 ? hit.point : null
-    this.root.style.cursor = this.grab ? 'grabbing' : hit?.object.userData.handle ? 'grab' : hit?.object.userData.agent || hit?.object.userData.toy ? 'pointer' : ''
+    this.root.style.cursor = this.grab ? 'grabbing' : hit?.object.userData.handle ? 'grab' : hit?.object.userData.agent || hit?.object.userData.toy || hit?.object.userData.cat ? 'pointer' : ''
   }
 
   private approach(cam: THREE.PerspectiveCamera, p: THREE.Vector3, yaw: number, pitch: number, k: number) {

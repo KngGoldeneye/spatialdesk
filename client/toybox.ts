@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { ToyKind } from '../shared/protocol.ts'
 import { canvasTexture } from './desk.ts'
 import { Label } from './scene.ts'
+import { MORE_TRICKS } from './toybox2.ts'
 
 /** The toys that do a trick when tapped, rather than just roll. Each has a way to be built and a way to move. */
 export interface Act {
@@ -16,12 +17,14 @@ export interface Act {
   x: number; z: number
   clock: number
   evening: boolean
-  puff(kind: 'bubble' | 'spark', x: number, y: number, z: number): void
+  /** Counts beats while a radio plays, else null. */
+  beat: number | null
+  puff(kind: 'bubble' | 'spark' | 'smoke', x: number, y: number, z: number): void
   burst(x: number, y: number, z: number, hue: number, seed: number): void
   boom(x: number, y: number, z: number): void
 }
 type Put = (geo: THREE.BufferGeometry, m: THREE.Material, x?: number, y?: number, z?: number) => THREE.Mesh
-interface Trick { build(g: THREE.Group, put: Put, id: string): void; move(a: Act): number }
+export interface Trick { build(g: THREE.Group, put: Put, id: string): void; move(a: Act): number }
 
 const gloss = (color: number) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 })
 const metal = (color = 0xcfd6d6) => new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0.25 })
@@ -33,10 +36,11 @@ const named = <T extends THREE.Object3D>(o: T, name: string) => { o.userData.par
 const clamp = THREE.MathUtils.clamp
 
 export const ANSWERS = ['Yes, definitely', 'Ask again later', 'No way', 'Very likely', 'Ask the cat', 'Not today', 'Absolutely!', 'Better not say', 'Owl says yes', 'Doubtful', 'Of course', 'Try a snack first']
-export const PICKS: Partial<Record<ToyKind, number>> = { magicball: ANSWERS.length, drum: 2, fireworks: 1000, ufo: 2 }
+export const PICKS: Partial<Record<ToyKind, number>> = { magicball: ANSWERS.length, drum: 2, fireworks: 1000, ufo: 2, bowling: 1000, cube: 1000, cradle: 3, gumball: 18 }
 const SHOW = 7 // seconds of fireworks
 
 export const TRICKS: Partial<Record<ToyKind, Trick>> = {
+  ...MORE_TRICKS,
   drum: {
     build(g, put) {
       put(new THREE.CylinderGeometry(0.5, 0.5, 0.52, 40, 1, true), gloss(0xc2371f))

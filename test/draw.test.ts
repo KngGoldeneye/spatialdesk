@@ -6,7 +6,8 @@ import { Desk, until } from './helpers.ts'
 // A stand-in for Ollama that asks for one bad drawing, then a good one.
 const draw = (points: number[], color: string) => ({ role: 'assistant', content: '', tool_calls: [{ function: { name: 'draw', arguments: { whiteboard: 'Whiteboard', strokes: [{ points: [10, 10, 20, 20] }, { points, color }] } } }] })
 const note = { role: 'assistant', content: '', tool_calls: [{ function: { name: 'add_note', arguments: { text: 'Milk 🥛 and eggs', color: 'Pink' } } }] }
-const replies: any[] = [draw([1, 2, 3], 'Red'), draw([100, 100, 5000, -5], 'Red'), note, { role: 'assistant', content: 'Drawn.' }]
+const list = { role: 'assistant', content: '', tool_calls: [{ function: { name: 'make_checklist', arguments: { title: 'Trip', items: ['Pack', 'Lock up'] } } }] }
+const replies: any[] = [draw([1, 2, 3], 'Red'), draw([100, 100, 5000, -5], 'Red'), note, list, { role: 'assistant', content: 'Drawn.' }]
 const results: string[] = []
 const model = createServer(async (req, res) => {
   let body = ''
@@ -27,10 +28,12 @@ test('an agent draws on the whiteboard, and a bad drawing leaves no trace', asyn
   const r = await desk.join('draw'), [agent, a] = r.find('agent')
   const p = await desk.socket('/presence/draw')
   p.ws.send(JSON.stringify({ t: 'ask', win: agent, text: 'draw something' }))
-  await until(() => results.length === 3 && a.get('status') === 'idle', 'drawing')
+  await until(() => results.length === 4 && a.get('status') === 'idle', 'drawing')
   expect(results[0]).toContain('Stroke 2: "points" must be')
   const strokes = (r.find('whiteboard')[1].get('strokes') as Y.Array<any>).toJSON()
   expect(strokes).toEqual([{ color: '#26302e', points: [10, 10, 20, 20] }, { color: '#d8432f', points: [100, 100, 960, 0] }])
   const n = r.find('note')[1]
   expect([n.get('text').toString(), n.get('color')]).toEqual(['Milk 🥛 and eggs', '#f6b3ab'])
+  const c = r.find('checklist')[1]
+  expect([c.get('title'), c.get('items').toJSON()]).toEqual(['Trip', [{ text: 'Pack', done: false }, { text: 'Lock up', done: false }]])
 })

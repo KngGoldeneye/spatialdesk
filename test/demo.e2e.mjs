@@ -90,7 +90,7 @@ try {
   pass('You cannot walk off the mat or through the mug')
 
   await page.evaluate(() => { desk.controls.pos.set(0, 1.6, 6); desk.controls.yaw = 0; desk.controls.pitch = -0.3 })
-  await page.click('.ruler .toys summary'); await page.click('.toys .popover >> text=Die'); await page.click('.toys .popover >> text=Marble')
+  await page.click('.ruler .toys summary'); await page.click('.toys .popover >> text=Die'); await page.click('.ruler .toys summary'); await page.click('.toys .popover >> text=Marble')
   const rest = await page.evaluate(() => { const ids = [...desk.toys.items.keys()]; for (const id of ids) desk.toys.push(id, 60, -45); for (let i = 0; i < 300; i++) desk.toys.update(0.05); return [...desk.toys.items.values()].map((t) => [t.kind, t.x, t.z]) })
   assert.equal(rest.length, 2)
   for (const [k, x, z] of rest) assert.ok(Math.abs(x) <= 20 && Math.abs(z) <= 14, `${k} rolled off to ${x},${z}`)
@@ -99,7 +99,7 @@ try {
   const toys = await page.evaluate(async () => {
     const t = desk.toys, run = (n) => { for (let i = 0; i < n; i++) t.update(0.05) }, out = {}
     t.clear()
-    for (const k of ['ball', 'car', 'rocket', 'top', 'xylophone', 'lantern', 'duck', 'plant', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe']) { t.add(k, 0, 5); const [id, it] = [...t.items].at(-1); run(2)
+    for (const k of ['ball', 'car', 'rocket', 'top', 'xylophone', 'lantern', 'duck', 'plant', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe', 'train', 'bowling', 'cradle', 'cube', 'dinosaur', 'balloon', 'disco', 'gumball']) { t.add(k, 0, 5); const [id, it] = [...t.items].at(-1); run(2)
       t.push(id, 4, -3, 5); run(50); const mid = [it.obj.position.x, it.obj.position.y, it.obj.position.z]; run(200)
       out[k] = { mid, end: [it.obj.position.x, it.obj.position.y, it.obj.position.z], face: it.toy.get('face') }; t.remove(id) }
     run(200)
@@ -134,7 +134,7 @@ try {
   pass('You can restyle your pin, and see yourself from above')
 
   await page.click('.ruler >> text=Note'); await page.waitForTimeout(1500); await page.click('.note .cm-content'); await page.keyboard.type('Buy milk')
-  await page.click('.back'); await page.click('.ruler >> text=Timer'); await page.waitForTimeout(1500)
+  await page.click('.back'); await page.click('.ruler >> text=More'); await page.click('.ruler >> text=Timer'); await page.waitForTimeout(1500)
   await page.click('.timer >> text=+1 min'); assert.equal(await page.textContent('.digits'), '06:00')
   await page.click('.timer >> text=Start'); await page.waitForFunction(() => document.querySelector('.digits').textContent === '05:58')
   await page.evaluate(() => { const w = [...desk.windows.values()].find((w) => w.get('type') === 'timer'); w.set('ends', Date.now() + 700) })
@@ -142,6 +142,35 @@ try {
   await page.click('.back'); await page.click('[aria-label="Turn on the lamp"]'); await page.waitForTimeout(3500)
   await page.screenshot({ path: 'test/shots/demo-evening.png' })
   pass('Notes, the timer and the evening lamp work')
+
+  const more = async (name) => { if (await page.isVisible('.back')) await page.click('.back'); await page.click('.ruler >> text=More'); await page.click(`.more .popover >> text=${name}`); await page.waitForTimeout(1600) }
+  await more('Checklist')
+  for (const t of ['Feed the cat', 'Water the plant']) { await page.fill('.checklist form input', t); await page.press('.checklist form input', 'Enter') }
+  await page.click('.checklist li >> text=Feed the cat'); await page.waitForSelector('.checklist >> text=1 of 2')
+  await more('Poll')
+  await page.fill('.question', 'Lunch?'); await page.press('.question', 'Enter')
+  for (const t of ['Soup', 'Toast']) { await page.fill('.poll form input', t); await page.press('.poll form input', 'Enter') }
+  await page.click('.choice >> text=Soup'); await page.waitForSelector('.poll >> text=1 vote'); await page.click('.choice >> text=Toast')
+  assert.deepEqual(await page.locator('.choice b').allTextContents(), ['0', '1'])
+  await more('Calculator')
+  for (const k of ['7', 'Times', '(', '2', '+', '4', ')', '=']) await page.click(`.calculator .keys [aria-label="${k}"]`)
+  assert.equal(await page.inputValue('.sum'), '42'); await page.fill('.sum', '9/0'); await page.waitForSelector('text=You cannot divide by zero')
+  await more('Radio'); await page.click('.radio >> text=Neon drive')
+  await page.waitForFunction(() => desk.room.playing === 1 && desk.room.tuners.size === 1)
+  await page.screenshot({ path: 'test/shots/demo-radio.png' }); await page.click('.radio >> text=Turn off'); await page.waitForFunction(() => desk.room.tuners.size === 0)
+  await more('Picture'); await page.click('.picture >> text=Take a photo')
+  await page.waitForFunction(() => [...desk.windows.values()].some((w) => w.get('type') === 'picture' && w.get('src').length > 3000), null, { timeout: 60_000 })
+  const photo = await page.evaluate(async () => { const i = new Image(); i.src = [...desk.windows.values()].find((w) => w.get('type') === 'picture').get('src'); await i.decode(); const c = document.createElement('canvas'); c.width = 40; c.height = 24; const g = c.getContext('2d'); g.drawImage(i, 0, 0, 40, 24); const d = g.getImageData(0, 0, 40, 24).data, seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add([d[k] >> 5, d[k + 1] >> 5, d[k + 2] >> 5].join()); return seen.size })
+  assert.ok(photo > 12, `the photo has only ${photo} colours, so it is probably blank`)
+  pass('The checklist, poll, calculator, radio and camera all work')
+
+  await page.click('[aria-label="Change the room"]')
+  await page.click('.look >> text=Rain'); await page.click('.look [aria-label=Plum]'); await page.click('.look >> text=Day')
+  await page.waitForFunction(() => desk.stage.around.weather.rain > 0.9 && !desk.stage.evening)
+  await page.keyboard.press('Escape'); await page.click('[aria-label="Change the room"]')
+  const cat = await page.evaluate(() => { const c = desk.controls; c.leave(); c.pos.set(8, 1.6, -6); c.yaw = -0.33; c.pitch = 0.12; for (let i = 0; i < 80; i++) c.update(0.05); const v = desk.stage.around.catBody.position.clone(); v.y += 9; v.project(desk.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] })
+  await page.mouse.click(cat[0], cat[1]); await page.waitForFunction(() => desk.settings.get('pets') === 1 && desk.stage.around.petted < 9)
+  pass('Weather and mat can be changed, and the cat can be petted')
 
   await page.click('.top.right >> text=Start a server'); await page.click('.setup summary')
   const script = () => page.inputValue('.setup textarea')

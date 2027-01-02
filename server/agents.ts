@@ -102,11 +102,18 @@ function finish(job: Job, last?: string) {
   win.set('at', null)
 }
 
+function tally(w: Y.Map<any>) {
+  const votes = [...(w.get('votes') as Y.Map<string>).values()]
+  return (w.get('options') as Y.Array<Y.Map<any>>).toArray().map((o) => ({ answer: o.get('text'), votes: votes.filter((v) => v === o.get('id')).length }))
+}
+
 function describe(room: Room, agentId: string) {
   const held: Y.Map<any> | undefined = room.windows.get(agentId)?.get('holding')
   return [...room.windows.entries()].filter(([id]) => id !== agentId).map(([id, w]) => ({
     id, type: w.get('type'), title: w.get('title'), handed_to_you: !!held?.has(id),
     ...(w.get('type') === 'note' && { text: clip(w.get('text').toString(), 600) }),
+    ...(w.get('type') === 'checklist' && { items: (w.get('items') as Y.Array<Y.Map<any>>).toArray().slice(0, 100).map((i) => `${i.get('done') ? '[x]' : '[ ]'} ${i.get('text')}`) }),
+    ...(w.get('type') === 'poll' && { question: w.get('question'), answers: tally(w) }),
     ...(w.get('type') === 'browser' && { url: w.get('url') }),
   }))
 }
@@ -218,6 +225,21 @@ const tools: Record<string, (job: Job, a: Args) => Promise<unknown> | unknown> =
     await sleep(500)
     await typeInto(job, job.room.windows.get(id)!.get('text'), 0, 0, content)
     return { note: id }
+  },
+
+  async make_checklist(job, a) {
+    const items = a.items
+    if (!Array.isArray(items) || !items.length || items.length > 50 || !items.every((i) => typeof i === 'string' && i.trim() && i.length <= 200)) throw new Error('"items" must be 1 to 50 short texts')
+    if (job.room.windows.size >= 60) throw new Error('The room is full. Close some windows first.')
+    const id = job.room.addWindow('checklist', { ...job.room.spotBeside(job.agent), title: str(a, 'title').slice(0, 60) || 'To do', by: agentWin(job.room, job.agent)?.get('title') })
+    goTo(job, id, 'writing')
+    await sleep(500)
+    for (const text of items) {
+      if (job.stopped || !job.room.windows.has(id)) throw new Error('Stopped.')
+      ;(job.room.windows.get(id)!.get('items') as Y.Array<Y.Map<any>>).push([new Y.Map<any>([['text', text.trim()], ['done', false]])])
+      await sleep(120)
+    }
+    return { checklist: id }
   },
 
   async run_command(job, a) {

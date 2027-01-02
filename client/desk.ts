@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { MAT } from '../shared/protocol.ts'
+import { MAT, MATS } from '../shared/protocol.ts'
 
 /** The desk you are standing on, at the size it would be if you were as tall as a pushpin. */
 
@@ -52,13 +52,15 @@ export class Desk {
   private leaves: THREE.Object3D[] = []
 
   constructor() {
-    this.group.add(wood(), ...mat(this.ripple), ...this.windowFrame())
+    this.group.add(wood(), ...mat(this.ripple, this.paint), ...this.windowFrame())
     this.pencil(); this.mug(); this.lampStand(); this.books(); this.plant(); this.tape(); this.scissors(); this.smallThings(); this.paperPlane()
     this.dust = this.specks(260, 0.06, 0.32, () => [(Math.random() - 0.5) * 44, Math.random() * 11 + 0.3, (Math.random() - 0.5) * 32], () => 0xfff4d8)
   }
 
   /** Rings of light that run through the mat's printed lines: x, z, age and size of each. */
   ripple = { rings: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 99, 0)) }, strength: { value: 0.35 } }
+  /** Filled in by the mat, which knows how to repaint itself. */
+  paint: { mat: (color: string) => void } = { mat: () => {} }
   private next = 0
   splash(x: number, z: number, size = 1) { this.ripple.rings.value[this.next++ % 6].set(x, z, 0, size) }
   fadeRipples(dt: number) { for (const r of this.ripple.rings.value) r.z += dt }
@@ -322,26 +324,29 @@ function wood() {
 }
 
 /** A cutting mat with printed edges. Its top is the ground. */
-function mat(ripple: Desk['ripple']) {
+function mat(ripple: Desk['ripple'], paint: Desk['paint']) {
   const { x: X, z: Z } = MAT, R = 1.1
-  const tile = canvasTexture(1024, 1024, (g) => {
-    g.fillStyle = '#35705f'; g.fillRect(0, 0, 1024, 1024)
+  const draw = (g: CanvasRenderingContext2D, color: string) => {
+    g.globalAlpha = 1; g.fillStyle = color; g.fillRect(0, 0, 1024, 1024)
     const image = g.getImageData(0, 0, 1024, 1024)
     for (let i = 0; i < image.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; for (let k = 0; k < 3; k++) image.data[i + k] += n }
     g.putImageData(image, 0, 0)
-    g.strokeStyle = '#0f4a3d'; g.lineCap = 'round' // old cuts
+    g.strokeStyle = '#00000088'; g.lineCap = 'round' // old cuts
     for (let i = 0; i < 16; i++) {
       const x = 80 + Math.random() * 800, y = 80 + Math.random() * 800, a = Math.random() * 6.3, l = 20 + Math.random() * 110
       g.globalAlpha = 0.15 + Math.random() * 0.25; g.lineWidth = 1 + Math.random()
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke()
     }
-    g.strokeStyle = LINE
+    g.strokeStyle = color === MATS.Green ? LINE : '#dfe6ea'
     for (let i = 0; i <= 10; i++) {
       const p = (i / 10) * 1024
       g.globalAlpha = i % 2 ? 0.17 : 0.46; g.lineWidth = i % 2 ? 2 : 3
       g.beginPath(); g.moveTo(p, 0); g.lineTo(p, 1024); g.moveTo(0, p); g.lineTo(1024, p); g.stroke()
     }
-  })
+  }
+  const tile = canvasTexture(1024, 1024, (g) => draw(g, MATS.Green))
+  const cut = { value: 0.06 }
+  paint.mat = (color) => { draw((tile.image as HTMLCanvasElement).getContext('2d')!, color); tile.needsUpdate = true; cut.value = new THREE.Color(color).r + 0.03 }
   tile.wrapS = tile.wrapT = THREE.RepeatWrapping
   tile.repeat.set(1 / 5, 1 / 5)
 
@@ -350,11 +355,11 @@ function mat(ripple: Desk['ripple']) {
   s.lineTo(-X + R, Z); s.quadraticCurveTo(-X, Z, -X, Z - R); s.lineTo(-X, -Z + R); s.quadraticCurveTo(-X, -Z, -X + R, -Z)
   const slab = mesh(new THREE.ExtrudeGeometry(s, { depth: 0.14, bevelEnabled: false, curveSegments: 16 }), new THREE.MeshLambertMaterial({ map: tile }))
   ;(slab.material as THREE.MeshLambertMaterial).onBeforeCompile = (s) => {
-    s.uniforms.rings = ripple.rings; s.uniforms.ringGain = ripple.strength
-    s.fragmentShader = 'uniform vec4 rings[6]; uniform float ringGain;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    s.uniforms.rings = ripple.rings; s.uniforms.ringGain = ripple.strength; s.uniforms.cut = cut
+    s.fragmentShader = 'uniform vec4 rings[6]; uniform float ringGain, cut;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { vec2 at = vMapUv * vec2(5., -5.); float glow = 0.;
         for (int i = 0; i < 6; i++) { float age = rings[i].z; if (age < 1.6) { float d = distance(at, rings[i].xy) - age * 2.6 * rings[i].w; glow += exp(-d * d * 24. / rings[i].w) * (1. - age / 1.6) * rings[i].w; } }
-        float line = smoothstep(.06, .17, diffuseColor.r); // only the printed lines light up fully
+        float line = smoothstep(cut, cut + .11, diffuseColor.r); // only the printed lines light up fully
         if (glow > .003) totalEmissiveRadiance += vec3(.35, 1., .78) * glow * ringGain * (.07 + line); }`)
   }
   slab.rotation.x = -Math.PI / 2; slab.position.y = -0.14
