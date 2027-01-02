@@ -4,9 +4,14 @@ A shared 3D workspace. You are the size of a pushpin, walking around on a cuttin
 documents, whiteboards and web pages float in front of you, and they are all live. The agents are
 binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
 Dress your pin as you like.
-There are sticky notes, a shared timer, a city outside the window, a lamp for the evening, a cat, and a box of toys.
+
+- **Work:** terminals, documents, whiteboards, notes, web pages, checklists, polls, timers, pictures with a camera, a calculator
+- **Play:** 26 toys, and a radio that writes its own music
+- **The room:** day or evening, rain or snow, five mats, an aquarium, and a cat you can pet
 
 ![The desk in the evening, lit by its lamp](docs/evening.jpg)
+
+![Toys on a rainy evening](docs/rainy-evening.jpg)
 
 ![A few of the pins you can be](docs/pins.jpg)
 
@@ -148,7 +153,8 @@ GitHub runs all the tests on every push to `main` and every pull request. If the
 - On slow graphics the scene makes itself simpler after a few seconds. Add `?simple` to the address (before the `#`) to start that way.
 - Many websites refuse to be embedded, so web page windows stay blank for them.
 - Voice connects everyone to everyone, which suits about six people, and has no TURN relay for strict networks.
-- Agents read whiteboards as pen coordinates, not as a picture, so they are poor at recognising drawings.
+- Photos taken in the room show windows blank, because their contents are web pages that a 3D picture cannot include.
+- Agents cannot see pictures. They read whiteboards as pen coordinates, not as a picture, so they are poor at recognising drawings.
 - Timers compare each computer's own clock, so they can differ by as much as those clocks do.
 - No VR: headsets cannot show live HTML inside a WebGL scene.
 
