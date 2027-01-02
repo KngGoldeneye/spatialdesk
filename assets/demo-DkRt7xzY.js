@@ -1,4 +1,4 @@
-import{P as e,d as t,f as n,i as r,l as i,m as a,p as o,y as s}from"./net-BSi7y4dk.js";import{t as c}from"./owl-CT0d_lv1.js";import{t as l}from"./shell-CITpwJjG.js";var u=[{type:`document`,at:{x:-2.55,z:-1.7,ry:.5},title:`average.py`,text:`# This script has a bug. Drag this page by its handle and drop it on
+import{I as e,d as t,f as n,i as r,l as i,m as a,p as o,y as s}from"./net-Dfl38mKT.js";import{t as c}from"./owl-CT0d_lv1.js";import{t as l}from"./shell-DUqE9bAB.js";var u=[{type:`document`,at:{x:-2.55,z:-1.7,ry:.5},title:`average.py`,text:`# This script has a bug. Drag this page by its handle and drop it on
 # Owl, the clip next to the terminal. Then ask Owl to fix it.
 
 readings = [18.2, 19.1, 21.4, 20.8]
