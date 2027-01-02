@@ -6,7 +6,7 @@ import * as syncProtocol from 'y-protocols/sync'
 import * as encoding from 'lib0/encoding'
 import * as decoding from 'lib0/decoding'
 import type { WebSocket } from 'ws'
-import { COLOR_RE, MAX_TOYS, onMat, POSE_DOWN, POSE_UP, tidyLook, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
+import { COLOR_RE, DECOR, MAX_DECOR, MAX_TOYS, onMat, POSE_DOWN, POSE_UP, tidyLook, TOYS, windowY, WINDOW_TYPES, type ClientMsg, type Peer, type ServerMsg, type WindowType } from '../shared/protocol.ts'
 import { STARTER } from '../shared/starter.ts'
 import { freshParts, isSound } from '../shared/windows.ts'
 import { config } from './config.ts'
@@ -26,6 +26,7 @@ export class Room {
   readonly doc = new Y.Doc()
   readonly windows = this.doc.getMap<Win>('windows')
   readonly toys = this.doc.getMap<Y.Map<any>>('toys')
+  readonly decor = this.doc.getMap<Y.Map<any>>('decor')
   readonly files: FileMirror
   private awareness = new awarenessProtocol.Awareness(this.doc)
   private syncers = new Map<WebSocket, Set<number>>()
@@ -68,6 +69,8 @@ export class Room {
     this.tidy()
     this.toys.observeDeep(() => this.tidyToys())
     this.tidyToys()
+    this.decor.observeDeep(() => this.tidyDecor())
+    this.tidyDecor()
     this.windows.observe(() => {
       for (const [id, t] of this.terminals) if (!this.windows.has(id)) { t.close('gone'); this.terminals.delete(id) }
     })
@@ -102,6 +105,14 @@ export class Room {
       return i >= MAX_TOYS || !(t instanceof Y.Map) || !TOYS.includes(t.get('kind')) || !['x', 'z', 'vx', 'vz', 'n'].every((k) => Number.isFinite(t.get(k)) && Math.abs(t.get(k)) < 1e6)
     })
     if (bad.length) this.doc.transact(() => { for (const id of bad) this.toys.delete(id) })
+  }
+
+  private tidyDecor() {
+    const bad = [...this.decor.keys()].filter((id, i) => {
+      const d = this.decor.get(id) as Y.Map<any>
+      return i >= MAX_DECOR || !(d instanceof Y.Map) || !DECOR.includes(d.get('kind')) || !['x', 'z', 'ry', 'size'].every((k) => Number.isFinite(d.get(k)) && Math.abs(d.get(k)) < 1e6)
+    })
+    if (bad.length) this.doc.transact(() => { for (const id of bad) this.decor.delete(id) })
   }
 
   private seed() {

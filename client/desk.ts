@@ -41,6 +41,13 @@ export class Desk {
   group = new THREE.Group()
   /** Round footprints of things you walk around rather than through. */
   solids: Solid[] = []
+  private loose: { things: THREE.Object3D[]; solids: Solid[] } | null = null
+  private stuff = { things: [] as THREE.Object3D[], solids: [] as Solid[] }
+  /** Takes the paperclips, notes and other small things off the mat, to make room, or puts them back. */
+  tidy(away: boolean) {
+    for (const o of this.stuff.things) o.visible = !away
+    this.solids = [...this.solids.filter((s) => !this.stuff.solids.includes(s)), ...(away ? [] : this.stuff.solids)]
+  }
   private t = 0
   private soft = puff()
   private bulb = new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffd9a0, emissiveIntensity: 0 })
@@ -53,7 +60,9 @@ export class Desk {
 
   constructor() {
     this.group.add(wood(), ...mat(this.ripple, this.paint), ...this.windowFrame())
-    this.pencil(); this.mug(); this.lampStand(); this.books(); this.plant(); this.tape(); this.scissors(); this.smallThings(); this.paperPlane()
+    this.pencil(); this.mug(); this.lampStand(); this.books(); this.plant()
+    this.loose = this.stuff; this.tape(); this.scissors(); this.smallThings(); this.loose = null
+    this.paperPlane()
     this.dust = this.specks(260, 0.06, 0.32, () => [(Math.random() - 0.5) * 44, Math.random() * 11 + 0.3, (Math.random() - 0.5) * 32], () => 0xfff4d8)
   }
 
@@ -102,7 +111,8 @@ export class Desk {
   private place(g: THREE.Object3D, x: number, z: number, ry: number, ...solids: [number, number, number][]) {
     g.traverse((c) => { if (c instanceof THREE.Mesh) c.castShadow = c.receiveShadow = true })
     g.position.x = x; g.position.z = z; g.rotation.y = ry
-    for (const [sx, sz, r] of solids) this.solids.push({ x: x + Math.cos(ry) * sx + Math.sin(ry) * sz, z: z - Math.sin(ry) * sx + Math.cos(ry) * sz, r })
+    for (const [sx, sz, r] of solids) { const s = { x: x + Math.cos(ry) * sx + Math.sin(ry) * sz, z: z - Math.sin(ry) * sx + Math.cos(ry) * sz, r }; this.solids.push(s); this.loose?.solids.push(s) }
+    this.loose?.things.push(g)
     this.group.add(g)
   }
 
@@ -346,7 +356,8 @@ function mat(ripple: Desk['ripple'], paint: Desk['paint']) {
   }
   const tile = canvasTexture(1024, 1024, (g) => draw(g, MATS.Green))
   const cut = { value: 0.06 }
-  paint.mat = (color) => { draw((tile.image as HTMLCanvasElement).getContext('2d')!, color); tile.needsUpdate = true; cut.value = new THREE.Color(color).r + 0.03 }
+  let now: string = MATS.Green
+  paint.mat = (color) => { if (color === now) return; now = color; draw((tile.image as HTMLCanvasElement).getContext('2d')!, color); tile.needsUpdate = true; cut.value = new THREE.Color(color).r + 0.03 }
   tile.wrapS = tile.wrapT = THREE.RepeatWrapping
   tile.repeat.set(1 / 5, 1 / 5)
 

@@ -13,6 +13,11 @@ import { picturePanel } from './panels/picture.ts'
 import { pollPanel } from './panels/poll.ts'
 import { radioPanel } from './panels/radio.ts'
 import { Tuner } from './radio.ts'
+import { boardPanel } from './panels/board.ts'
+import { calendarPanel } from './panels/calendar.ts'
+import { flashcardsPanel } from './panels/flashcards.ts'
+import { pianoPanel } from './panels/piano.ts'
+import { tablePanel } from './panels/table.ts'
 import { notePanel } from './panels/note.ts'
 import { timerPanel } from './panels/timer.ts'
 import { ease, holeMaterial, turn, type Stage } from './scene.ts'
@@ -26,8 +31,8 @@ import { whiteboardPanel } from './panels/whiteboard.ts'
 export interface Panel { body: HTMLElement; tools?: (HTMLElement | null)[]; title?: HTMLElement; focus?: () => void; dispose?: () => void; type?: (s: string) => boolean }
 export interface PanelContext { id: string; win: Win; room: Room }
 
-const PANELS: Record<WindowType, (c: PanelContext) => Panel> = { terminal: terminalPanel, document: documentPanel, whiteboard: whiteboardPanel, browser: browserPanel, note: notePanel, timer: timerPanel, checklist: checklistPanel, poll: pollPanel, picture: picturePanel, radio: radioPanel, calculator: calculatorPanel, agent: agentPanel }
-const CASE: Record<WindowType, number> = { terminal: 0x26302e, document: 0xf3f4ef, whiteboard: 0xb4bfbf, browser: 0x2f55a4, note: 0xf3e3a0, timer: 0xc2371f, checklist: 0xf3f4ef, poll: 0x8a5a9e, picture: 0x7a4f2c, radio: 0x2f9c95, calculator: 0x32383c, agent: 0xf3cf57 }
+const PANELS: Record<WindowType, (c: PanelContext) => Panel> = { terminal: terminalPanel, document: documentPanel, whiteboard: whiteboardPanel, browser: browserPanel, note: notePanel, timer: timerPanel, checklist: checklistPanel, poll: pollPanel, picture: picturePanel, radio: radioPanel, calculator: calculatorPanel, board: boardPanel, calendar: calendarPanel, table: tablePanel, flashcards: flashcardsPanel, piano: pianoPanel, agent: agentPanel }
+const CASE: Record<WindowType, number> = { terminal: 0x26302e, document: 0xf3f4ef, whiteboard: 0xb4bfbf, browser: 0x2f55a4, note: 0xf3e3a0, timer: 0xc2371f, checklist: 0xf3f4ef, poll: 0x8a5a9e, picture: 0x7a4f2c, radio: 0x2f9c95, calculator: 0x32383c, board: 0x2f6fbf, calendar: 0xd8432f, table: 0x25805f, flashcards: 0xe8812e, piano: 0x1c2224, agent: 0xf3cf57 }
 const screen = holeMaterial(false), paper = holeMaterial(true)
 const handleGeo = new THREE.CapsuleGeometry(0.035, 0.5, 6, 16).rotateZ(Math.PI / 2)
 
@@ -98,7 +103,7 @@ export class Room {
 
     const [mw, mh] = [w / PX_PER_M, hgt / PX_PER_M]
     const group = new THREE.Group()
-    const cover = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), ['terminal', 'browser', 'picture', 'radio', 'calculator'].includes(type) ? screen : paper)
+    const cover = new THREE.Mesh(new THREE.PlaneGeometry(mw, mh), ['terminal', 'browser', 'picture', 'radio', 'calculator', 'piano'].includes(type) ? screen : paper)
     cover.userData.face = id
     const thick = type === 'document' || type === 'agent' || type === 'note' ? 0.03 : 0.07
     const slab = new THREE.Mesh(new RoundedBoxGeometry(mw + 0.05, mh + 0.05, thick, 4, 0.014), new THREE.MeshPhysicalMaterial({ color: CASE[type], roughness: 0.4, clearcoat: type === 'document' || type === 'note' ? 0 : 0.8, clearcoatRoughness: 0.2 }))
@@ -147,7 +152,7 @@ export class Room {
     const id = crypto.randomUUID().slice(0, 8)
     const used = new Set([...windows.values()].map((w) => w.get('title')))
     const names = ['Owl', 'Gem', 'Regal', 'Banjo', 'Eureka', 'Ideal', 'Niagara', 'Rinklip']
-    const title = { terminal: 'Terminal', document: 'untitled.md', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', checklist: 'To do', poll: 'Poll', picture: 'Picture', radio: 'Radio', calculator: 'Calculator', browser: 'Web page', agent: names.find((n) => !used.has(n)) ?? 'Clip' }[type]
+    const title = { terminal: 'Terminal', document: 'untitled.md', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', checklist: 'To do', poll: 'Poll', picture: 'Picture', radio: 'Radio', calculator: 'Calculator', board: 'Board', calendar: 'Calendar', table: 'Table', flashcards: 'Flashcards', piano: 'Piano', browser: 'Web page', agent: names.find((n) => !used.has(n)) ?? 'Clip' }[type]
     const w: Win = new Y.Map()
     const fields: Record<string, unknown> = { type, title, ...at, y: windowY(type), createdAt: Date.now(), by: awareness.getLocalState()?.user?.name ?? '' }
     Object.assign(fields, freshParts(type))

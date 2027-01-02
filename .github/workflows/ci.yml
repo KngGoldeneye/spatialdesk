@@ -48,13 +48,14 @@ jobs:
           path: test/shots
 
   demo:
-    name: Demo in ${{ matrix.browser }}
+    name: ${{ matrix.test == 'demo' && 'Demo' || 'Windows and decorating' }} in ${{ matrix.browser }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
+        test: [demo, things]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -66,13 +67,13 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.63.0
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       # Firefox has no WebGL without a display, so give it a virtual one.
-      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node test/demo.e2e.mjs
+      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} node test/${{ matrix.test }}.e2e.mjs
         env:
           BROWSER: ${{ matrix.browser }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: demo-${{ matrix.browser }}
+          name: ${{ matrix.test }}-${{ matrix.browser }}
           path: test/shots
 
   publish:

@@ -5,11 +5,14 @@ documents, whiteboards and web pages float in front of you, and they are all liv
 binder clips: drop a page on one, tell it what you need, and watch it walk over and do it.
 Dress your pin as you like.
 
-- **Work:** terminals, documents, whiteboards, notes, web pages, checklists, polls, timers, pictures with a camera, a calculator
-- **Play:** 26 toys, and a radio that writes its own music
-- **The room:** day or evening, rain or snow, five mats, an aquarium, and a cat you can pet
+- **Work:** terminals, documents, whiteboards, notes, web pages, checklists, task boards, calendars, tables with sums, polls, flashcards, timers, pictures with a camera, a calculator
+- **Play:** 26 toys, a piano, and a radio that writes its own music
+- **Decorate:** 20 kinds of furniture and ornaments to place, turn, resize and paint; wallpaper, curtains, string lights, mats, and your own pictures on the wall
+- **The room:** day or evening, rain or snow, an aquarium, and a cat you can pet
 
 ![The desk in the evening, lit by its lamp](docs/evening.jpg)
+
+![A decorated room, with a campsite and a cosy corner](docs/decorated.jpg)
 
 ![Toys on a rainy evening](docs/rainy-evening.jpg)
 
@@ -144,7 +147,7 @@ Browser (client/)                                Server (server/, Node)
 ## Work on it
 
 `npm run dev` reloads as you edit. `npm test` runs the server, sandbox and agent tests (sandbox tests need `npm run sandbox` once).
-`npm run e2e` drives two real browsers, and `node test/demo.e2e.mjs` drives the demo; see the top of each file.
+`npm run e2e` drives two real browsers, and `node test/demo.e2e.mjs` and `node test/things.e2e.mjs` drive the demo; see the top of each file.
 `npm run demo` builds the server-free demo into `site/`. 
 GitHub runs all the tests on every push to `main` and every pull request. If they pass on `main`, it publishes the demo (`.github/workflows/ci.yml`).
 

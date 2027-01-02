@@ -1,0 +1,117 @@
+// The windows, the room and the decorating, in the demo: npm run demo && node test/things.e2e.mjs [address of a live copy]
+import assert from 'node:assert/strict'
+import { enter, page, pass, run } from './browser.mjs'
+
+await run('things', async () => {
+  await enter()
+  const more = async (name) => { if (await page.isVisible('.back')) await page.click('.back'); await page.click('.ruler >> text=More'); await page.click(`.more .popover >> text=${name}`); await page.waitForTimeout(1600) }
+  await more('Checklist')
+  for (const t of ['Feed the cat', 'Water the plant']) { await page.fill('.checklist form input', t); await page.press('.checklist form input', 'Enter') }
+  await page.click('.checklist li >> text=Feed the cat'); await page.waitForSelector('.checklist >> text=1 of 2')
+  await more('Poll')
+  await page.fill('.question', 'Lunch?'); await page.press('.question', 'Enter')
+  for (const t of ['Soup', 'Toast']) { await page.fill('.poll form input', t); await page.press('.poll form input', 'Enter') }
+  await page.click('.choice >> text=Soup'); await page.waitForSelector('.poll >> text=1 vote'); await page.click('.choice >> text=Toast')
+  assert.deepEqual(await page.locator('.choice b').allTextContents(), ['0', '1'])
+  await more('Calculator')
+  for (const k of ['7', 'Times', '(', '2', '+', '4', ')', '=']) await page.click(`.calculator .keys [aria-label="${k}"]`)
+  assert.equal(await page.inputValue('.sum'), '42'); await page.fill('.sum', '9/0'); await page.waitForSelector('text=You cannot divide by zero')
+  await more('Radio'); await page.click('.radio >> text=Neon drive')
+  await page.waitForFunction(() => desk.room.playing === 1 && desk.room.tuners.size === 1)
+  await page.screenshot({ path: 'test/shots/demo-radio.png' }); await page.click('.radio >> text=Turn off'); await page.waitForFunction(() => desk.room.tuners.size === 0)
+  await more('Picture'); await page.click('.picture >> text=Take a photo')
+  await page.waitForFunction(() => [...desk.windows.values()].some((w) => w.get('type') === 'picture' && w.get('src').length > 3000), null, { timeout: 60_000 })
+  const photo = await page.evaluate(async () => { const i = new Image(); i.src = [...desk.windows.values()].find((w) => w.get('type') === 'picture').get('src'); await i.decode(); const c = document.createElement('canvas'); c.width = 40; c.height = 24; const g = c.getContext('2d'); g.drawImage(i, 0, 0, 40, 24); const d = g.getImageData(0, 0, 40, 24).data, seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add([d[k] >> 5, d[k + 1] >> 5, d[k + 2] >> 5].join()); return seen.size })
+  assert.ok(photo > 12, `the photo has only ${photo} colours, so it is probably blank`)
+  pass('The checklist, poll, calculator, radio and camera all work')
+
+  await more('Board')
+  for (const t of ['Paint', 'Invite']) { await page.fill('.board form input', t); await page.press('.board form input', 'Enter') }
+  await page.click('[aria-label="Move Paint to Doing"]'); await page.click('[aria-label="Move Paint to Done"]')
+  assert.deepEqual(await page.locator('.column h3').allTextContents(), ['To do1', 'Doing', 'Done1'])
+  await more('Calendar')
+  await page.fill('.calendar form input', 'Dinner'); await page.press('.calendar form input', 'Enter'); await page.click('.calendar [aria-label="Month after"]'); await page.click('.calendar >> text=Today')
+  assert.match(await page.textContent('.days .today'), /^\d+Dinner$/)
+  await more('Table')
+  for (const [r, v] of [['A1', 'Price'], ['A2', '2.50'], ['A3', '£1,000'], ['B1', '=SUM(A1:A3)*2'], ['B2', '=A1+1'], ['B3', '=B3']]) await page.fill(`.table [aria-label=${r}]`, v)
+  await page.press('.table [aria-label=B3]', 'Enter')
+  assert.deepEqual(await page.evaluate(() => ['B1', 'B2', 'B3'].map((r) => { const e = document.querySelector(`.table [aria-label=${r}]`); return [e.value, e.title] })), [['2005', '=SUM(A1:A3)*2'], ['?', 'A1 is not a number.'], ['?', 'These cells depend on each other.']])
+  await more('Flashcards')
+  for (const [q, a] of [['Peru', 'Lima'], ['Japan', 'Tokyo']]) { await page.fill('.flashcards [aria-label=Question]', q); await page.fill('.flashcards [aria-label=Answer]', a); await page.press('.flashcards [aria-label=Answer]', 'Enter') }
+  await page.click('.flashcards >> text=Next'); await page.click('.flash'); assert.equal(await page.textContent('.flash span'), 'Tokyo')
+  await more('Piano')
+  await page.evaluate(() => { const s = desk.sound; window.heard = []; s.piano = (x, y, z, n) => heard.push(n) })
+  await page.click('.piano >> text=Record'); for (const k of ['a', 'w', 'd']) await page.keyboard.press(k)
+  await page.click('.piano >> text=Stop'); await page.click('.piano >> text=Play it back'); await page.waitForFunction(() => heard.length === 6)
+  assert.deepEqual(await page.evaluate(() => [heard, desk.controls.mode]), [[60, 61, 64, 60, 61, 64], 'window'])
+  pass('The board, calendar, table, flashcards and piano all work')
+
+  if (await page.isVisible('.back')) await page.click('.back')
+  await page.click('[aria-label="Change the room"]')
+  await page.click('.deck [aria-label=Rain]'); await page.click('.deck [aria-label=Mat] [aria-label=Plum]'); await page.click('.deck [aria-label=Day]')
+  await page.waitForFunction(() => desk.stage.around.weather.rain > 0.9 && !desk.stage.evening)
+  await page.click('.deck >> text=Done')
+  const cat = await page.evaluate(() => { const c = desk.controls; c.leave(); c.pos.set(8, 1.6, -6); c.yaw = -0.33; c.pitch = 0.12; for (let i = 0; i < 80; i++) c.update(0.05); const v = desk.stage.around.catBody.position.clone(); v.y += 9; v.project(desk.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] })
+  await page.mouse.click(cat[0], cat[1]); await page.waitForFunction(() => desk.settings.get('pets') === 1 && desk.stage.around.petted < 9)
+  pass('Weather and mat can be changed, and the cat can be petted')
+
+  // Painting the room, and hanging a picture in it.
+  const wall = () => page.evaluate(() => { const a = desk.stage.around, m = a.walled[0].material; return { wall: '#' + (m.userData.day ?? m.color).getHexString(), paper: !!m.map, curtain: '#' + (a.curtains[0].material.userData.day ?? a.curtains[0].material.color).getHexString(), art: a.hung.art.mesh.material.map === a.hung.art.own, solids: desk.stage.desk.solids.length } })
+  const before = await wall()
+  await page.click('[aria-label="Change the room"]')
+  await page.click('.deck [aria-label=Navy]'); await page.click('.deck [aria-label=Stars]'); await page.click('.deck [aria-label=Mustard]'); await page.click('.deck [aria-label="Put away"]'); await page.click('.deck [aria-label=Ice]')
+  await page.setInputFiles('.deck [aria-label="Picture for the wide frame"]', 'docs/pins.jpg')
+  await page.waitForFunction(() => { const a = desk.stage.around.hung.art; return a.src && a.mesh.material.map !== a.own })
+  const after = await wall()
+  assert.deepEqual([before.wall, before.paper, before.art, after.wall, after.paper, after.curtain], ['#cfc4ae', false, true, '#3d4f6e', true, '#c9962e'])
+  assert.ok(after.solids < before.solids, 'the small things should be off the mat')
+  await page.click('.deck [aria-label="Put back the picture in the wide frame"]'); await page.waitForFunction(() => { const a = desk.stage.around.hung.art; return a.mesh.material.map === a.own })
+  pass('Walls, curtains and lights can be changed, and your own picture hung')
+
+  // Furniture: put out, dragged with the mouse, turned, resized, painted, copied, removed, and brought back.
+  await page.click('.deck [role=tab] >> text=Things')
+  // Windows opened above may stand in front, and would rightly take the click.
+  await page.evaluate(() => { for (const [id, w] of [...desk.windows]) if (w.get('z') > 0) desk.windows.delete(id); const c = desk.controls; c.pos.set(0, 1.6, 9); c.yaw = 0; c.pitch = -0.35; for (let i = 0; i < 80; i++) c.update(0.05) })
+  await page.click('.pick >> text=Sofa')
+  const made = () => page.evaluate(() => [...desk.decor.items.values()].map((i) => ({ kind: i.kind, x: i.x, z: i.z, ry: i.ry, size: i.size, color: i.d.get('color'), text: i.d.get('text') })))
+  const spot = () => page.evaluate(() => { for (let i = 0; i < 60; i++) desk.decor.update(0.05); const [i] = desk.decor.items.values(), v = i.built.group.position.clone(); v.y = 0.45; v.project(desk.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] })
+  const [sofa] = await made(), p = await spot()
+  assert.ok(Math.abs(sofa.x) < 0.1 && Math.abs(sofa.z - 5.4) < 0.1, `the sofa landed at ${sofa.x}, ${sofa.z}`)
+  await page.mouse.move(...p); await page.mouse.down(); await page.mouse.move(p[0] + 90, p[1] - 20, { steps: 5 }); await page.mouse.move(p[0] + 180, p[1] - 30, { steps: 5 }); await page.mouse.up()
+  const [moved] = await made()
+  assert.ok(moved.x > sofa.x + 0.5 && moved.z < sofa.z, `dragging took it to ${moved.x}, ${moved.z}`)
+  await page.click('.tweak [aria-label="Turn left"]'); await page.click('.tweak >> text=Bigger'); await page.click('.tweak [aria-label=Purple]')
+  const [done] = await made()
+  assert.deepEqual([done.ry, done.size, done.color], [0.262, 1.15, '#8a5a9e'])
+  await page.click('.tweak >> text=Copy'); assert.equal((await made()).length, 2)
+  await page.keyboard.press('Delete'); assert.equal((await made()).length, 1)
+  await page.click('.deck >> text=Undo'); assert.equal((await made()).length, 2)
+  await page.click('.pick >> text=Sign'); await page.fill('.tweak input', 'Keep off the grass'); assert.equal((await made()).at(-1).text, 'Keep off the grass')
+  for (const s of ['Cosy corner', 'Campsite', 'Garden', 'Party']) await page.click(`.pick >> text=${s}`)
+  const all = await made()
+  assert.equal(new Set(all.map((i) => i.kind)).size, 17); assert.ok(all.every((i) => Math.abs(i.x) < 20 && Math.abs(i.z) < 14), 'something is off the mat')
+  await page.evaluate(() => { for (const k of ['cactus', 'rainbow', 'snowman']) desk.decor.add(k, 0, 0, 0); desk.decor.select(null); for (let i = 0; i < 20; i++) desk.decor.update(0.05) })
+  await page.screenshot({ path: 'test/shots/decorated.png' })
+  await page.click('.deck >> text=Remove everything'); assert.equal((await made()).length, 0)
+  await page.click('.deck >> text=Undo'); const kept = (await made()).length; assert.ok(kept > 20)
+  // Once you are done, it is scenery: clicks go through it.
+  await page.click('.deck >> text=Done'); assert.equal(await page.evaluate(() => desk.decor.objects().length), 0)
+  await page.waitForTimeout(1200); await enter(); await page.waitForFunction((n) => desk.decor.items.size === n && desk.stage.around.walled[0].material.map, kept)
+  pass('Furniture can be placed, dragged, changed, copied, removed and restored')
+
+  // On a phone the toolbar is icons only, but what its menus hold still needs words.
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 390, height: 780 })
+  for (const m of ['toys', 'more']) {
+    await page.click(`.ruler .${m} summary`)
+    const b = await page.locator(`.ruler .${m} .popover`).boundingBox()
+    assert.ok(b.x >= 0 && b.x + b.width <= 390 && b.y >= 0, `the ${m} menu runs off a phone's screen`)
+  }
+  for (const el of await page.locator('.more .popover .tool span').all()) assert.ok((await el.boundingBox())?.width > 20, 'a label in the More menu is hidden')
+  await page.click('.ruler .more summary'); await page.click('.ruler [class=tool]:has(span:text("Decorate"))')
+  const sheet = await page.locator('.deck').boundingBox(); assert.ok(sheet.x >= 0 && sheet.x + sheet.width <= 390 && sheet.y > 300, 'the decorating panel covers a phone')
+  await page.click('.pick >> text=Chair'); const bar = await page.locator('.tweak').boundingBox(); assert.ok(bar.x >= 0 && bar.x + bar.width <= 390 && await page.isHidden('.deck'), 'the bar runs off a phone')
+  await page.screenshot({ path: 'test/shots/phone-decor.png' })
+  await page.click('.tweak [aria-label="Finish with this one"]'); await page.click('.deck >> text=Done'); await page.setViewportSize(size)
+  pass('The menus are labelled on a phone')
+})

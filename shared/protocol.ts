@@ -1,13 +1,24 @@
 /** Wire formats and room vocabulary shared by the browser and the server. */
 
-export type WindowType = 'terminal' | 'document' | 'note' | 'whiteboard' | 'browser' | 'timer' | 'checklist' | 'poll' | 'picture' | 'radio' | 'calculator' | 'agent'
-export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whiteboard', 'browser', 'timer', 'checklist', 'poll', 'picture', 'radio', 'calculator', 'agent']
+export type WindowType = 'terminal' | 'document' | 'note' | 'whiteboard' | 'browser' | 'timer' | 'checklist' | 'poll' | 'picture' | 'radio' | 'calculator' | 'board' | 'calendar' | 'table' | 'flashcards' | 'piano' | 'agent'
+export const WINDOW_TYPES: WindowType[] = ['terminal', 'document', 'note', 'whiteboard', 'browser', 'timer', 'checklist', 'poll', 'picture', 'radio', 'calculator', 'board', 'calendar', 'table', 'flashcards', 'piano', 'agent']
 export const NOTE_COLORS = { Yellow: '#f9dc6b', Pink: '#f6b3ab', Blue: '#aed3ec', Green: '#b9dfb4' }
 
 /** Small things to play with. They are not windows, and live in a map of their own. */
 export const TOYS = ['marble', 'ball', 'duck', 'car', 'rocket', 'top', 'die', 'xylophone', 'lantern', 'drum', 'robot', 'ufo', 'fireworks', 'bubbles', 'jackbox', 'magicball', 'snowglobe', 'train', 'bowling', 'cradle', 'cube', 'dinosaur', 'balloon', 'disco', 'gumball', 'plant'] as const
 export type ToyKind = (typeof TOYS)[number]
 export const MAX_TOYS = 40
+
+/** Furniture and ornaments. They stay where you put them, and only move while someone is decorating. */
+export const DECOR = ['rug', 'sofa', 'chair', 'table', 'lamp', 'bookcase', 'tree', 'flowers', 'cactus', 'fence', 'campfire', 'tent', 'fountain', 'sign', 'bunting', 'lights', 'balloons', 'candles', 'rainbow', 'snowman'] as const
+export type DecorKind = (typeof DECOR)[number]
+export const MAX_DECOR = 80
+export const DECOR_SIZE = [0.5, 2.5] as const
+
+export const WALLS = { Cream: '#cfc4ae', Sage: '#a3b394', Sky: '#a3c0d0', Blush: '#d9b0a4', Navy: '#3d4f6e', Charcoal: '#4a4d50' }
+export const CURTAINS = { Brick: '#9c4a3c', Mustard: '#c9962e', Forest: '#3f6b4f', Ocean: '#34617f', Plum: '#6b3f5e', Linen: '#d8ccb4' }
+export const PAPERS = ['plain', 'stripes', 'dots', 'stars'] as const
+export const STRINGS = { mixed: [0xffc46b, 0xff7d5e, 0xffe7a8, 0x8fd0ff, 0xff9ecf], warm: [0xffc46b, 0xffb04a, 0xffe0a0], ice: [0x8fd0ff, 0xdff3ff, 0x9fb4ff], candy: [0xff7db4, 0xffffff, 0xff9ecf], off: [] as number[] }
 
 export const WEATHERS = ['clear', 'rain', 'snow'] as const
 export const MATS = { Green: '#35705f', Blue: '#2f5480', Plum: '#6b3a5c', Charcoal: '#32383c', Sand: '#8a7350' }
@@ -33,6 +44,11 @@ export const FACE: Record<WindowType, [number, number]> = {
   picture: [600, 480],
   radio: [480, 290],
   calculator: [320, 460],
+  board: [780, 520],
+  calendar: [640, 600],
+  table: [760, 500],
+  flashcards: [460, 420],
+  piano: [720, 290],
   agent: [440, 600],
 }
 export const WHITEBOARD_HEADER = 44

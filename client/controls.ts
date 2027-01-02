@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { FACE, MAT, onMat, PX_PER_M } from '../shared/protocol.ts'
 import { ease, turn, type Stage } from './scene.ts'
+import type { Decor } from './decor.ts'
 import type { Toys } from './toys.ts'
 import type { Room } from './windows.ts'
 
@@ -27,6 +28,8 @@ export class Controls {
   private ray = new THREE.Raycaster()
   private grab: { id: string; dist: number; from: { x: number; z: number; ry: number } } | null = null
   private toy: { bar?: number; id: string; x: number; y: number; moved: boolean; over: boolean } | null = null
+  decor: Decor | null = null
+  private piece: { id: string; x: number; y: number; moved: boolean } | null = null
   pet: () => void = () => {}
   /** Called once each time you walk into the edge of the mat. */
   edge: () => void = () => {}
@@ -51,8 +54,9 @@ export class Controls {
     addEventListener('pointermove', (e) => { this.aim(e); this.drag(e) }, true)
     root.addEventListener('pointerdown', (e) => this.down(e))
     addEventListener('pointerup', (e) => this.up(e))
-    addEventListener('pointercancel', () => { this.pan = null; this.dropToy(false); this.drop(false) })
+    addEventListener('pointercancel', () => { this.pan = null; this.dropPiece(); this.dropToy(false); this.drop(false) })
     root.addEventListener('wheel', (e) => {
+      if (this.piece?.moved) { e.preventDefault(); this.decor?.turn(Math.sign(e.deltaY) * -Math.PI / 24); return }
       if (this.grab) { e.preventDefault(); this.grab.dist = THREE.MathUtils.clamp(this.grab.dist * (1 - e.deltaY * 0.001), 1.2, 25); return }
       if (this.inFace(e)) return // let the window scroll
       e.preventDefault()
@@ -74,7 +78,9 @@ export class Controls {
     const face = this.inFace(e)
     if (face) { this.goTo((face as HTMLElement).dataset.id!); return }
     ;(document.activeElement as HTMLElement | null)?.blur()
-    const hit = this.cast([...this.room.touchable(), ...this.toys.objects()])
+    const hit = this.cast([...this.room.touchable(), ...this.toys.objects(), ...(this.decor?.objects() ?? [])])
+    const piece = hit?.object.userData.decor as string | undefined
+    if (piece) { this.piece = { id: piece, x: e.clientX, y: e.clientY, moved: false }; return }
     const id = hit?.object.userData.handle as string | undefined
     const toy = hit?.object.userData.toy as string | undefined
     if (toy) { this.toy = { bar: hit!.object.userData.bar, id: toy, x: e.clientX, y: e.clientY, moved: false, over: false }; return }
@@ -90,6 +96,7 @@ export class Controls {
   private drag(e: PointerEvent) {
     if (this.grab) return this.carry()
     if (this.toy) return this.dragToy(e)
+    if (this.piece) return this.dragPiece(e)
     const p = this.pan
     if (!p || p.id !== e.pointerId) return
     const dx = e.clientX - p.x, dy = e.clientY - p.y
@@ -116,6 +123,21 @@ export class Controls {
     if (!t.moved) { t.moved = true; this.toys.hold(t.id); document.body.classList.add('dragging') }
     const at = this.underPointer(0.4)
     if (at) { t.over = Math.abs(at[0]) > MAT.x || Math.abs(at[1]) > MAT.z; this.toys.carry(t.id, at[0], at[1], false) }
+  }
+  private dragPiece(e: PointerEvent) {
+    const p = this.piece!, at = this.underPointer(0)
+    if (!p.moved) {
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) return
+      p.moved = true; this.decor!.select(p.id); this.decor!.grab(p.id, at); document.body.classList.add('dragging')
+    }
+    if (at) this.decor!.drag(at[0], at[1])
+  }
+  private dropPiece() {
+    const p = this.piece
+    if (!p) return
+    this.piece = null
+    document.body.classList.remove('dragging')
+    if (p.moved) this.decor!.drop(); else this.decor!.select(p.id)
   }
   private dropToy(ok: boolean) {
     const t = this.toy
@@ -162,6 +184,7 @@ export class Controls {
   }
 
   private up(e: PointerEvent) {
+    this.dropPiece()
     this.dropToy(true)
     this.drop(true)
     const p = this.pan
@@ -170,6 +193,7 @@ export class Controls {
     if (p.moved) return
     this.aim(e)
     const hit = this.cast([...this.room.touchable(), this.stage.around.catBody])
+    if (this.decor?.selected) return this.decor.select(null)
     if (hit?.object.userData.cat) return this.pet()
     if (hit?.object.userData.agent) return this.goTo(hit.object.userData.agent)
     if (this.mode === 'window') return this.leave()
@@ -240,6 +264,12 @@ export class Controls {
     return [x, z]
   }
 
+  /** A place straight ahead, and the way to face to look back at you. From above, that is the middle of the view. */
+  ahead(d: number): [number, number, number] {
+    if (this.mode === 'above') return [this.orbit.x, this.orbit.z, this.orbit.yaw]
+    return [this.pos.x - Math.sin(this.yaw) * d, this.pos.z - Math.cos(this.yaw) * d, this.yaw]
+  }
+
   /** Where a new window should appear: in front of you, clear of the others. */
   spot() {
     for (let i = 0; i < 77; i++) {
@@ -300,9 +330,9 @@ export class Controls {
       this.approach(cam, new THREE.Vector3(w.get('x') + Math.sin(ry) * d, y, w.get('z') + Math.cos(ry) * d), ry, 0, ease(9, dt))
     }
     if (this.grab) this.carry()
-    const hit = this.cast([...this.room.touchable(), ...this.toys.objects(), this.stage.around.catBody, this.stage.scene.getObjectByName('floor')!])
+    const hit = this.cast([...this.room.touchable(), ...this.toys.objects(), ...(this.decor?.objects() ?? []), this.stage.around.catBody, this.stage.scene.getObjectByName('floor')!])
     this.cursor = hit && hit.distance < 30 && Math.abs(this.pointer.x) <= 1 ? hit.point : null
-    this.root.style.cursor = this.grab ? 'grabbing' : hit?.object.userData.handle ? 'grab' : hit?.object.userData.agent || hit?.object.userData.toy || hit?.object.userData.cat ? 'pointer' : ''
+    this.root.style.cursor = this.grab || this.piece?.moved ? 'grabbing' : hit?.object.userData.decor ? 'grab' : hit?.object.userData.handle ? 'grab' : hit?.object.userData.agent || hit?.object.userData.toy || hit?.object.userData.cat ? 'pointer' : ''
   }
 
   private approach(cam: THREE.PerspectiveCamera, p: THREE.Vector3, yaw: number, pitch: number, k: number) {

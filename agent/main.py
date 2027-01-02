@@ -59,6 +59,11 @@ TOOLS = [
           color={"type": "string", "enum": ["Yellow", "Pink", "Blue", "Green"]}),
     _tool("make_checklist", "Put a new checklist in the room, for steps or things to do.", ["title", "items"], title=_S,
           items={"type": "array", "items": _S}),
+    _tool("make_table", "Put a new table in the room, for numbers or anything in rows. At most 6 columns (A to F) and 12 rows. "
+          "A cell can hold a formula such as =B2*C2 or =SUM(D2:D5). The first row is usually headings.", ["title", "rows"], title=_S,
+          rows={"type": "array", "items": {"type": "array", "items": _S}}),
+    _tool("make_flashcards", "Put a deck of flashcards in the room, for learning something.", ["title", "cards"], title=_S,
+          cards={"type": "array", "items": {"type": "object", "properties": {"front": _S, "back": _S}, "required": ["front", "back"]}}),
     _tool("run_command", "Type a bash command into a terminal window and wait for its output. The working directory is "
           "/workspace, which holds every document in the room. The sandbox usually has no network.",
           ["command"], command=_S, terminal={"type": "string", "description": "Terminal id. Leave out to use the one handed to you, or the nearest."},
@@ -86,6 +91,8 @@ def label(name, args):
         "create_document": f"Created {a.get('name', 'a document')}",
         "add_note": "Left a note",
         "make_checklist": f"Made a checklist: {a.get('title', '')}",
+        "make_table": f"Made a table: {a.get('title', '')}",
+        "make_flashcards": f"Made flashcards: {a.get('title', '')}",
         "run_command": f"$ {a.get('command', '')}",
         "read_whiteboard": f"Looked at {a.get('whiteboard', '')}",
         "draw": f"Drew on {a.get('whiteboard', '')}",
@@ -134,7 +141,7 @@ class Task:
         held = [w for w in self.room if w["handed_to_you"]]
         return (
             f"You are {self.name}, a binder clip who works alongside people in SpatialDesk, a shared 3D room. "
-            "Windows float in the room: documents, notes, terminals, whiteboards, checklists, polls, timers, pictures and web pages. Everyone sees what you type, live.\n"
+            "Windows float in the room: documents, notes, terminals, whiteboards, checklists, polls, task boards, calendars, tables, flashcards, timers, pictures and web pages. Everyone sees what you type, live.\n"
             f"{self.by} is talking to you. When they say \"this\", they mean what they handed you.\n"
             f"Handed to you: {json.dumps(held) if held else 'nothing yet'}\n"
             f"Everything in the room: {json.dumps(self.room)}\n\n"

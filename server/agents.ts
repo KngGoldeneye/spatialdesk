@@ -6,6 +6,8 @@ import { config } from './config.ts'
 import { FACE, NOTE_COLORS, WHITEBOARD_HEADER, WHITEBOARD_INKS } from '../shared/protocol.ts'
 import { applyDiff, sharedEnds, splits } from './files.ts'
 import type { Room } from './room.ts'
+import { COLS, isRef, MAX_CELL, ROWS, workOut } from '../shared/sheet.ts'
+import { BOARD_COLUMNS } from '../shared/windows.ts'
 
 /**
  * The agents think in Python (agent/main.py) and act through this file.
@@ -107,6 +109,8 @@ function tally(w: Y.Map<any>) {
   return (w.get('options') as Y.Array<Y.Map<any>>).toArray().map((o) => ({ answer: o.get('text'), votes: votes.filter((v) => v === o.get('id')).length }))
 }
 
+const list = (w: Y.Map<any>, key: string) => (w.get(key) as Y.Array<Y.Map<any>>).toArray().filter((c) => c instanceof Y.Map).slice(0, 100)
+
 function describe(room: Room, agentId: string) {
   const held: Y.Map<any> | undefined = room.windows.get(agentId)?.get('holding')
   return [...room.windows.entries()].filter(([id]) => id !== agentId).map(([id, w]) => ({
@@ -114,6 +118,10 @@ function describe(room: Room, agentId: string) {
     ...(w.get('type') === 'note' && { text: clip(w.get('text').toString(), 600) }),
     ...(w.get('type') === 'checklist' && { items: (w.get('items') as Y.Array<Y.Map<any>>).toArray().slice(0, 100).map((i) => `${i.get('done') ? '[x]' : '[ ]'} ${i.get('text')}`) }),
     ...(w.get('type') === 'poll' && { question: w.get('question'), answers: tally(w) }),
+    ...(w.get('type') === 'board' && { cards: list(w, 'cards').map((c) => `${BOARD_COLUMNS[c.get('col')] ?? BOARD_COLUMNS[0]}: ${c.get('text')}`) }),
+    ...(w.get('type') === 'flashcards' && { cards: list(w, 'cards').map((c) => `${c.get('front')} / ${c.get('back')}`) }),
+    ...(w.get('type') === 'calendar' && { events: [...(w.get('events') as Y.Map<Y.Map<any>>).values()].filter((e) => e instanceof Y.Map).slice(0, 100).map((e) => `${e.get('day')}: ${e.get('text')}`).sort() }),
+    ...(w.get('type') === 'table' && { cells: Object.fromEntries([...(w.get('cells') as Y.Map<string>)].filter(([k, v]) => isRef(k) && v)) }),
     ...(w.get('type') === 'browser' && { url: w.get('url') }),
   }))
 }
@@ -240,6 +248,34 @@ const tools: Record<string, (job: Job, a: Args) => Promise<unknown> | unknown> =
       await sleep(120)
     }
     return { checklist: id }
+  },
+
+  async make_table(job, a) {
+    const rows = a.rows
+    if (!Array.isArray(rows) || !rows.length || rows.length > ROWS || !rows.every((r) => Array.isArray(r) && r.length <= COLS.length && r.every((c) => ['string', 'number'].includes(typeof c) && String(c).length <= MAX_CELL))) throw new Error(`"rows" must be 1 to ${ROWS} lists of at most ${COLS.length} short texts or numbers`)
+    if (job.room.windows.size >= 60) throw new Error('The room is full. Close some windows first.')
+    const id = job.room.addWindow('table', { ...job.room.spotBeside(job.agent), title: str(a, 'title').slice(0, 60) || 'Table', by: agentWin(job.room, job.agent)?.get('title') })
+    goTo(job, id, 'writing')
+    await sleep(500)
+    for (const [r, row] of rows.entries()) {
+      const w = job.room.windows.get(id)
+      if (job.stopped || !w) throw new Error('Stopped.')
+      job.room.doc.transact(() => row.forEach((c: unknown, i: number) => { if (c !== '') (w.get('cells') as Y.Map<string>).set(COLS[i] + (r + 1), String(c)) }))
+      await sleep(150)
+    }
+    const cells = job.room.windows.get(id)?.get('cells') as Y.Map<string> | undefined
+    return { table: id, shows: cells ? Object.fromEntries([...workOut((k) => cells.get(k) ?? '')].map(([k, v]) => [k, v.wrong ?? v.text])) : {} }
+  },
+
+  async make_flashcards(job, a) {
+    const cards = a.cards, ok = (v: unknown) => typeof v === 'string' && !!v.trim() && v.length <= 200
+    if (!Array.isArray(cards) || !cards.length || cards.length > 50 || !cards.every((c) => ok(c?.front) && ok(c?.back))) throw new Error('"cards" must be 1 to 50 items, each with a short "front" and "back"')
+    if (job.room.windows.size >= 60) throw new Error('The room is full. Close some windows first.')
+    const id = job.room.addWindow('flashcards', { ...job.room.spotBeside(job.agent), title: str(a, 'title').slice(0, 60) || 'Flashcards', by: agentWin(job.room, job.agent)?.get('title') })
+    goTo(job, id, 'writing')
+    ;(job.room.windows.get(id)!.get('cards') as Y.Array<Y.Map<any>>).push(cards.map((c) => new Y.Map<any>([['front', c.front.trim()], ['back', c.back.trim()]])))
+    await sleep(700)
+    return { flashcards: id }
   },
 
   async run_command(job, a) {

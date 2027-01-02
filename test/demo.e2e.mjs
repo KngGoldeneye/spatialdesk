@@ -1,50 +1,9 @@
 // Drives the server-free demo as published: npm run demo && node test/demo.e2e.mjs [address of a live copy]
 // BROWSER=firefox or webkit tries another engine.
-import { createReadStream, existsSync, mkdirSync } from 'node:fs'
-import { createServer } from 'node:http'
-import { createRequire } from 'node:module'
-import path from 'node:path'
 import assert from 'node:assert/strict'
-const { [process.env.BROWSER ?? 'chromium']: engine } = createRequire(import.meta.url)('playwright')
+import { ask, doc, enter, go, idle, page, pass, run, screen, type } from './browser.mjs'
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json' }
-const server = createServer((q, r) => {
-  const p = new URL(q.url, 'http://x').pathname.replace(/^\/spatialdesk\//, ''), f = path.join('site', p || 'index.html')
-  if (!existsSync(f)) return r.writeHead(404).end()
-  r.writeHead(200, { 'content-type': TYPES[path.extname(f)] ?? 'application/octet-stream' }); createReadStream(f).pipe(r)
-})
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok))
-const url = process.argv[2] ?? `http://127.0.0.1:${server.address().port}/spatialdesk/`
-mkdirSync('test/shots', { recursive: true })
-// CI has no graphics card, so Firefox needs persuading.
-const browser = await engine.launch(process.env.BROWSER === 'firefox'
-  ? { headless: !process.env.DISPLAY, firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'gfx.webrender.software': true } } : {}), errors = []
-const page = await (await browser.newContext({ viewport: { width: 1360, height: 820 } })).newPage()
-page.setDefaultTimeout(30_000)
-page.on('pageerror', (e) => errors.push(e.message))
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-page.on('websocket', (w) => errors.push('opened a connection to ' + w.url()))
-page.on('response', (r) => r.status() >= 400 && errors.push(r.status() + ' ' + r.url()))
-page.on('dialog', (d) => d.accept())
-let step = 0
-const pass = (s) => console.log(`ok ${++step}  ${s}`)
-const enter = async () => { await page.goto(url + '?debug&simple'); await page.fill('input[name=name]', 'Bob'); await page.click('.door .primary') }
-const go = (type) => page.evaluate((t) => { const id = [...desk.windows].find(([, w]) => w.get('type') === t)[0]; desk.controls.goTo(id); return id }, type)
-const idle = () => page.waitForFunction(() => [...desk.windows.values()].every((w) => w.get('type') !== 'agent' || (w.get('status') === 'idle' && w.get('messages').length)))
-const ask = async (text) => {
-  const n = await page.evaluate(() => [...desk.windows.values()].find((w) => w.get('type') === 'agent').get('messages').length)
-  await page.fill('.agent textarea', text); await page.press('.agent textarea', 'Enter')
-  await page.waitForFunction((n) => [...desk.windows.values()].find((w) => w.get('type') === 'agent').get('messages').length > n + 1, n); await idle()
-  return page.evaluate(() => { const m = [...desk.windows.values()].find((w) => w.get('type') === 'agent').get('messages'); return m.get(m.length - 1).get('text').toString() })
-}
-const screen = () => page.evaluate(() => [...document.querySelectorAll('.xterm-rows > div')].map((d) => d.textContent.replace(/\u00a0/g, ' ').trimEnd()).join('\n').trimEnd())
-const type = async (cmd, want) => {
-  await page.keyboard.type(cmd + '\n')
-  await page.waitForFunction((w) => [...document.querySelectorAll('.xterm-rows > div')].map((d) => d.textContent.replace(/\u00a0/g, ' ')).join('\n').includes(w), want).catch(async () => { throw new Error(`${cmd}: wanted "${want}", got:\n${await screen()}`) })
-}
-const doc = (name) => page.evaluate((n) => [...desk.windows.values()].find((w) => w.get('title') === n)?.get('text').toString(), name)
-
-try {
+await run('demo', async () => {
   await enter()
   const [d, a] = await page.evaluate(() => ['document', 'agent'].map((t) => [...desk.windows].find(([, w]) => w.get('type') === t)[0]))
   await page.evaluate(([a, d]) => desk.room.hand(a, d), [a, d])
@@ -143,47 +102,6 @@ try {
   await page.screenshot({ path: 'test/shots/demo-evening.png' })
   pass('Notes, the timer and the evening lamp work')
 
-  const more = async (name) => { if (await page.isVisible('.back')) await page.click('.back'); await page.click('.ruler >> text=More'); await page.click(`.more .popover >> text=${name}`); await page.waitForTimeout(1600) }
-  await more('Checklist')
-  for (const t of ['Feed the cat', 'Water the plant']) { await page.fill('.checklist form input', t); await page.press('.checklist form input', 'Enter') }
-  await page.click('.checklist li >> text=Feed the cat'); await page.waitForSelector('.checklist >> text=1 of 2')
-  await more('Poll')
-  await page.fill('.question', 'Lunch?'); await page.press('.question', 'Enter')
-  for (const t of ['Soup', 'Toast']) { await page.fill('.poll form input', t); await page.press('.poll form input', 'Enter') }
-  await page.click('.choice >> text=Soup'); await page.waitForSelector('.poll >> text=1 vote'); await page.click('.choice >> text=Toast')
-  assert.deepEqual(await page.locator('.choice b').allTextContents(), ['0', '1'])
-  await more('Calculator')
-  for (const k of ['7', 'Times', '(', '2', '+', '4', ')', '=']) await page.click(`.calculator .keys [aria-label="${k}"]`)
-  assert.equal(await page.inputValue('.sum'), '42'); await page.fill('.sum', '9/0'); await page.waitForSelector('text=You cannot divide by zero')
-  await more('Radio'); await page.click('.radio >> text=Neon drive')
-  await page.waitForFunction(() => desk.room.playing === 1 && desk.room.tuners.size === 1)
-  await page.screenshot({ path: 'test/shots/demo-radio.png' }); await page.click('.radio >> text=Turn off'); await page.waitForFunction(() => desk.room.tuners.size === 0)
-  await more('Picture'); await page.click('.picture >> text=Take a photo')
-  await page.waitForFunction(() => [...desk.windows.values()].some((w) => w.get('type') === 'picture' && w.get('src').length > 3000), null, { timeout: 60_000 })
-  const photo = await page.evaluate(async () => { const i = new Image(); i.src = [...desk.windows.values()].find((w) => w.get('type') === 'picture').get('src'); await i.decode(); const c = document.createElement('canvas'); c.width = 40; c.height = 24; const g = c.getContext('2d'); g.drawImage(i, 0, 0, 40, 24); const d = g.getImageData(0, 0, 40, 24).data, seen = new Set(); for (let k = 0; k < d.length; k += 4) seen.add([d[k] >> 5, d[k + 1] >> 5, d[k + 2] >> 5].join()); return seen.size })
-  assert.ok(photo > 12, `the photo has only ${photo} colours, so it is probably blank`)
-  pass('The checklist, poll, calculator, radio and camera all work')
-
-  await page.click('[aria-label="Change the room"]')
-  await page.click('.look >> text=Rain'); await page.click('.look [aria-label=Plum]'); await page.click('.look >> text=Day')
-  await page.waitForFunction(() => desk.stage.around.weather.rain > 0.9 && !desk.stage.evening)
-  await page.keyboard.press('Escape'); await page.click('[aria-label="Change the room"]')
-  const cat = await page.evaluate(() => { const c = desk.controls; c.leave(); c.pos.set(8, 1.6, -6); c.yaw = -0.33; c.pitch = 0.12; for (let i = 0; i < 80; i++) c.update(0.05); const v = desk.stage.around.catBody.position.clone(); v.y += 9; v.project(desk.stage.camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight] })
-  await page.mouse.click(cat[0], cat[1]); await page.waitForFunction(() => desk.settings.get('pets') === 1 && desk.stage.around.petted < 9)
-  pass('Weather and mat can be changed, and the cat can be petted')
-
-  // On a phone the toolbar is icons only, but what its menus hold still needs words.
-  const size = page.viewportSize()
-  await page.setViewportSize({ width: 390, height: 780 })
-  for (const m of ['toys', 'more']) {
-    await page.click(`.ruler .${m} summary`)
-    const b = await page.locator(`.ruler .${m} .popover`).boundingBox()
-    assert.ok(b.x >= 0 && b.x + b.width <= 390 && b.y >= 0, `the ${m} menu runs off a phone's screen`)
-  }
-  for (const el of await page.locator('.more .popover .tool span').all()) assert.ok((await el.boundingBox())?.width > 20, 'a label in the More menu is hidden')
-  await page.click('.ruler .more summary'); await page.setViewportSize(size)
-  pass('The menus are labelled on a phone')
-
   await page.click('.top.right >> text=Start a server'); await page.click('.setup summary')
   const script = () => page.inputValue('.setup textarea')
   assert.match(await script(), /^#!\/bin\/bash\nexport SPATIALDESK_KEY='[\w-]{24}'\ncurl .*\| bash -s --\n$/)
@@ -204,7 +122,4 @@ try {
   await page.waitForFunction(() => window.desk?.windows.size === 4)
   assert.match(await doc('average.py'), /len\(valus\)/)
   pass('The room is kept between visits, and Start over resets it')
-  assert.deepEqual(errors, [])
-  pass('No errors, failed requests or connections')
-} catch (e) { console.error(e, errors); await page.screenshot({ path: `test/shots/demo-failed-${process.env.BROWSER ?? 'chromium'}.png` }).catch(() => {}); process.exitCode = 1 }
-finally { await browser.close(); server.close() }
+})

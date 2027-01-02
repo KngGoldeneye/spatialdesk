@@ -29,6 +29,12 @@ export class Surroundings {
   private hearts: THREE.Sprite[] = []
   beat: number | null = null
   private plain: THREE.MeshBasicMaterial[] = []
+  private simple = false
+  private lightsOff = false
+  private walled: THREE.Mesh[] = []
+  private curtains: THREE.Mesh[] = []
+  private hung = {} as Record<'art' | 'poster', { mesh: THREE.Mesh; own: THREE.Texture; src: string | null }>
+  private papers = new Map<string, THREE.Texture>()
 
   constructor() {
     this.walls()
@@ -48,9 +54,63 @@ export class Surroundings {
       if (!m) { m = new THREE.MeshBasicMaterial({ map: o.material.map, side: o.material.side }); m.userData.day = o.material.color.clone(); swapped.set(o.material, m); this.plain.push(m) }
       o.material = m
     })
+    this.simple = true
     for (const h of this.halo) h.visible = false
     this.bulbs.visible = false
     this.light(this.evening)
+  }
+
+  // ---- decorating --------------------------------------------------------------------------------
+  /** Repaints things, whether or not they were swapped for plainer ones. */
+  private tint(meshes: THREE.Mesh[], color: string, map: THREE.Texture | null) {
+    for (const o of meshes) {
+      const m = o.material as THREE.MeshLambertMaterial | THREE.MeshBasicMaterial
+      if (m instanceof THREE.MeshBasicMaterial) m.userData.day.set(color); else m.color.set(color)
+      if (m.map !== map) { m.map = map; m.needsUpdate = true }
+    }
+    this.light(this.evening)
+  }
+  paintWalls(color: string, paper: string) {
+    let t = this.papers.get(paper) ?? null
+    if (!t && paper !== 'plain') {
+      // White, so the wall's own colour shows through, with the pattern a little darker.
+      t = canvasTexture(256, 256, (g) => {
+        g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#d3d0d0'
+        if (paper === 'stripes') for (let i = 0; i < 4; i++) { g.fillRect(i * 64, 0, 30, 256); g.fillRect(i * 64 + 38, 0, 3, 256) }
+        else for (const [x, y] of [[64, 64], [192, 64], [0, 192], [128, 192], [256, 192]]) {
+          g.beginPath()
+          if (paper === 'dots') g.arc(x, y, 17, 0, 7); else for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 11 : 27; g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) }
+          g.fill()
+        }
+      })
+      t.wrapS = t.wrapT = THREE.RepeatWrapping
+      this.papers.set(paper, t)
+    }
+    this.tint(this.walled, color, t)
+  }
+  paintCurtains(color: string) { this.tint(this.curtains, color, null) }
+  setLights(palette: number[]) {
+    this.lightsOff = !palette.length
+    this.bulbs.visible = !this.lightsOff && !this.simple
+    for (const s of this.halo) s.visible = this.bulbs.visible
+    const c = new THREE.Color()
+    if (palette.length) for (let i = 0; i < this.bulbColors.length / 3; i++) { c.set(palette[i % palette.length]); this.bulbColors.set([c.r, c.g, c.b], i * 3) }
+  }
+  /** Puts someone's picture in a frame, cropped to fit, or brings back what was there. */
+  hang(where: 'art' | 'poster', src: string | null) {
+    const f = this.hung[where]
+    if (f.src === src) return
+    f.src = src
+    const use = (t: THREE.Texture) => { const m = f.mesh.material as THREE.MeshLambertMaterial; if (m.map !== f.own) m.map?.dispose(); m.map = t; m.needsUpdate = true }
+    if (!src) return use(f.own)
+    const img = new Image()
+    img.onload = () => {
+      if (f.src !== src) return // changed again meanwhile
+      const c = f.own.image as HTMLCanvasElement, W = c.width, H = c.height, k = Math.max(W / img.width, H / img.height)
+      use(canvasTexture(W, H, (g) => g.drawImage(img, (W - img.width * k) / 2, (H - img.height * k) / 2, img.width * k, img.height * k)))
+    }
+    img.onerror = () => { if (f.src === src) use(f.own) }
+    img.src = src
   }
 
   light(evening: number) {
@@ -88,13 +148,14 @@ export class Surroundings {
   }
 
   private walls() {
-    const plaster = mat(0xcfc4ae), trim = mat(0xf2ede0)
+    const plaster = mat(0xcfc4ae), sized = (o: THREE.Mesh, u: number, v: number) => { const uv = o.geometry.getAttribute('uv'); for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * u, uv.getY(i) * v); this.walled.push(o); return o } // wallpaper keeps its scale on every wall
+    const trim = mat(0xf2ede0)
     const s = new THREE.Shape()
     s.moveTo(-SIDE, LOW); s.lineTo(SIDE, LOW); s.lineTo(SIDE, TOP); s.lineTo(-SIDE, TOP)
     const h = new THREE.Path()
     h.moveTo(-WIN.x, WIN.y0); h.lineTo(-WIN.x, WIN.y1); h.lineTo(WIN.x, WIN.y1); h.lineTo(WIN.x, WIN.y0); s.holes.push(h)
-    const back = new THREE.Mesh(new THREE.ShapeGeometry(s), plaster); back.position.z = BACK
-    const wall = (w: number, x: number, z: number, ry: number) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, TOP - LOW), plaster); o.position.set(x, (TOP + LOW) / 2, z); o.rotation.y = ry; return o }
+    const back = new THREE.Mesh(new THREE.ShapeGeometry(s), plaster); back.position.z = BACK; sized(back, 1 / 24, 1 / 24)
+    const wall = (w: number, x: number, z: number, ry: number) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, TOP - LOW), plaster); o.position.set(x, (TOP + LOW) / 2, z); o.rotation.y = ry; return sized(o, w / 24, (TOP - LOW) / 24) }
     const depth = FRONT - BACK, mid = (FRONT + BACK) / 2
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(SIDE * 2, depth), mat(0xe9e2d2)); ceiling.position.set(0, TOP, mid); ceiling.rotation.x = Math.PI / 2
     this.group.add(back, wall(depth, -SIDE, mid, Math.PI / 2), wall(depth, SIDE, mid, -Math.PI / 2), wall(SIDE * 2, 0, FRONT, Math.PI), ceiling)
@@ -110,7 +171,7 @@ export class Surroundings {
       g.computeVertexNormals()
       const c = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x9c4a3c, side: THREE.DoubleSide }))
       c.position.set(side * (WIN.x + 7), cy - 1, BACK + 6)
-      this.group.add(c)
+      this.group.add(c); this.curtains.push(c)
     }
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, W + 42, 12), mat(0x5b4633)); rod.rotation.z = Math.PI / 2; rod.position.set(0, WIN.y1 + 7.5, BACK + 6)
     this.group.add(rod)
@@ -247,6 +308,7 @@ export class Surroundings {
     }), 0xe8e0cc)
     poster.position.set(-SIDE + 1, 34, 12); poster.rotation.y = Math.PI / 2
     this.group.add(art, poster)
+    for (const [k, g] of [['art', art], ['poster', poster]] as const) { const mesh = g.children[1] as THREE.Mesh; this.hung[k] = { mesh, own: (mesh.material as THREE.MeshLambertMaterial).map!, src: null } }
   }
 
   private pinboard() {

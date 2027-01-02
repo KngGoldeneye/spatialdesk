@@ -3,10 +3,12 @@ import '@fontsource/barlow-semi-condensed/600.css'
 import '@fontsource/red-hat-mono/400.css'
 import '@fontsource/red-hat-mono/700.css'
 import './style.css'
-import { MATS, ROOM_RE, TOYS, WEATHERS, type Look, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
+import { ROOM_RE, TOYS, type Look, type ToyKind, WINDOW_TYPES, type WindowType } from '../shared/protocol.ts'
 import { Sound, Voice } from './audio.ts'
 import { Pin, readable } from './pin.ts'
 import { savedOutfit, wardrobe } from './wardrobe.ts'
+import { Decor } from './decor.ts'
+import { decorating } from './decorate.ts'
 import { Controls, typing } from './controls.ts'
 import { h, icon, toast } from './dom.ts'
 import { beatOf } from './radio.ts'
@@ -81,21 +83,13 @@ const drawLight = () => {
   lightButton.title = stage.evening ? 'Back to daylight' : 'Turn on the lamp'
   lightButton.setAttribute('aria-label', lightButton.title)
 }
-const chips = (label: string, all: [string, string][], key: string, first: string, swatch = false) => {
-  const row = h('div', { class: 'chips', role: 'group', 'aria-label': label }, ...all.map(([name, value]) => h('button', { type: 'button', class: swatch ? 'swatch' : '', title: name, 'aria-label': name, 'data-v': value, style: swatch ? `--ink:${value}` : undefined, onclick: () => settings.set(key, value) }, swatch ? null : name)))
-  const mark = () => { const now = all.some(([, v]) => v === settings.get(key)) ? settings.get(key) : first; for (const b of row.children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.v === now)); return now as string }
-  return { row, mark }
-}
-const sky = chips('Weather', [['Clear', 'clear'], ['Rain', 'rain'], ['Snow', 'snow']], 'weather', 'clear'), mats = chips('Mat', Object.entries(MATS), 'mat', MATS.Green, true)
-const dayKeys = h('div', { class: 'chips', role: 'group', 'aria-label': 'Time of day' }, ...[['Day', false], ['Evening', true]].map(([n, v]) => h('button', { type: 'button', onclick: () => settings.set('evening', v) }, String(n))))
-const lookMenu: HTMLDetailsElement = h('details', { class: 'list look' }, h('summary', { class: 'icon', title: 'Change the room', 'aria-label': 'Change the room' }, icon('room')), h('div', { class: 'popover' }, h('b', {}, 'Light'), dayKeys, h('b', {}, 'Weather'), sky.row, h('b', {}, 'Mat'), mats.row, h('small', {}, 'Everyone in the room sees the same.')))
-let painted: string = MATS.Green, pets: number | null = null
+const decor = new Decor(stage)
+controls.decor = decor
+const deck = decorating(decor, controls, stage, settings, () => DEMO || provider.synced)
+let pets: number | null = null
 const drawLook = () => {
   drawLight()
-  ;[...dayKeys.children].forEach((b, i) => b.setAttribute('aria-pressed', String(!!i === stage.evening)))
-  stage.weather = WEATHERS.find((w) => w === sky.mark()) ?? 'clear'
-  const m = mats.mark()
-  if (m !== painted) stage.desk.paint.mat((painted = m))
+  deck.apply()
   const n = Number(settings.get('pets')) || 0
   if (pets !== null && n !== pets) { stage.around.pet(); sound?.meow(31, 12, -70) }
   pets = n
@@ -147,7 +141,7 @@ const ping = h('span', { class: 'ping' })
 const micButton = h('button', { type: 'button', class: 'icon', 'aria-pressed': 'false', 'aria-label': 'Microphone', title: 'Turn on microphone' }, icon('micoff'))
 const soundButton = h('button', { type: 'button', class: 'icon', 'aria-pressed': 'true', 'aria-label': 'Sound', title: 'Mute the room' }, icon('sound'))
 const aboveButton = h('button', { type: 'button', class: 'tool', onclick: () => controls.above() }, icon('above'), h('span', {}, 'From above'))
-const NAMES: Record<WindowType, string> = { terminal: 'Terminal', document: 'Document', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', checklist: 'Checklist', poll: 'Poll', picture: 'Picture', radio: 'Radio', calculator: 'Calculator', browser: 'Web page', agent: 'Agent' }
+const NAMES: Record<WindowType, string> = { terminal: 'Terminal', document: 'Document', whiteboard: 'Whiteboard', note: 'Note', timer: 'Timer', checklist: 'Checklist', poll: 'Poll', picture: 'Picture', radio: 'Radio', calculator: 'Calculator', board: 'Board', calendar: 'Calendar', table: 'Table', flashcards: 'Flashcards', piano: 'Piano', browser: 'Web page', agent: 'Agent' }
 
 function drawPeople() {
   people.replaceChildren(
@@ -188,7 +182,7 @@ const help = h('dialog', { class: 'card' }, h('h2', {}, 'Getting around'),
   h('dl', {}, ...([
     ['W A S D', 'Walk. Hold Shift to run'], ['Q E', 'Turn'], ['Drag', 'Look around'], ['Click the mat', 'Walk there'],
     ['Click a window', 'Go to it and use it'], ['Esc', 'Step back. In a terminal, use the Step back button'],
-    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'], ['Click the cat', 'Pet it'], ['Pin button', 'Change how you look to others'],
+    ['Yellow handle', 'Drag to move a window. Scroll to push or pull it'], ['Drop on a clip', 'Hand that window to the agent'], ['Toys', 'Walk into them, tap them, or drag them'], ['Click the cat', 'Pet it'], ['Decorate', 'Place furniture, paint the walls, hang pictures'], ['Pin button', 'Change how you look to others'],
   ].flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))),
   h('div', { class: 'row' }, h('button', { type: 'button', class: 'primary', onclick: () => help.close() }, 'Close'),
     DEMO && h('button', { type: 'button', onclick: () => { if (confirm('Clear this demo and put everything back as it was?')) startOver() } }, 'Start over')))
@@ -218,16 +212,17 @@ const toyMenu: HTMLDetailsElement = h('details', { class: 'list tray toys' }, h(
 
 hud.append(
   h('div', { class: 'top' }, DEMO ? h('strong', {}, 'demo') : roomsMenu, list, back),
-  h('div', { class: 'top right' }, ping, h('button', { type: 'button', class: 'icon', title: 'Change your pin', 'aria-label': 'Change your pin', onclick: () => openCloset() }, icon('pin')), lookMenu, lightButton, soundButton, DEMO ? null : micButton,
+  h('div', { class: 'top right' }, ping, h('button', { type: 'button', class: 'icon', title: 'Change your pin', 'aria-label': 'Change your pin', onclick: () => openCloset() }, icon('pin')), h('button', { type: 'button', class: 'icon', title: 'Change the room', 'aria-label': 'Change the room', onclick: () => (decor.on ? deck.close() : deck.open(1)) }, icon('room')), lightButton, soundButton, DEMO ? null : micButton,
     DEMO && h('button', { type: 'button', class: 'code', onclick: () => setup?.showModal() }, 'Start a server'),
     DEMO ? h('a', { class: 'code source', href: 'https://github.com/KngGoldeneye/spatialdesk', target: '_blank', rel: 'noopener' }, 'Get the code') : h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(invite()); toast('Invite link copied. Anyone who has it can use the terminals in this room.') } catch { prompt('Copy this link', invite()) }
     } }, 'Invite'),
     h('button', { type: 'button', onclick: () => help.showModal() }, 'Help')),
   h('nav', { class: 'ruler', 'aria-label': 'Add to the room' },
-    ...MAIN.map(spawner), moreMenu, toyMenu, h('hr'), aboveButton),
+    ...MAIN.map(spawner), moreMenu, toyMenu, h('button', { type: 'button', class: 'tool', onclick: () => deck.open() }, icon('decorate'), h('span', {}, 'Decorate')), h('hr'), aboveButton),
+  deck.panel, deck.bar,
   help)
-document.addEventListener('pointerdown', (e) => { for (const d of [list, roomsMenu, toyMenu, moreMenu, lookMenu]) if (d.open && !d.contains(e.target as Node)) d.open = false })
+document.addEventListener('pointerdown', (e) => { for (const d of [list, roomsMenu, toyMenu, moreMenu]) if (d.open && !d.contains(e.target as Node)) d.open = false })
 if (setup) hud.after(setup)
 addEventListener('keydown', (e) => { if (e.key === '?' && !typing() && me && !document.activeElement?.closest('.face')) help.showModal() })
 
@@ -305,6 +300,7 @@ function draw(now: number) {
   last = now
   stage.update(dt)
   toys.update(dt)
+  decor.update(dt)
   stage.around.beat = toys.beat()
   sound?.rain(stage.around.weather.rain, 0, 25, -76)
   room.update(dt)
@@ -327,4 +323,4 @@ function draw(now: number) {
 }
 setInterval(() => { ping.textContent = lost ? 'Offline' : net.ping ? `${Math.max(1, Math.round(net.ping))} ms` : '' }, 1000)
 
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { self, toys, settings, controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) (window as any).desk = { self, toys, decor, deck, settings, controls, room, stage, net, windows, pins, get voice() { return voice }, get sound() { return sound } }

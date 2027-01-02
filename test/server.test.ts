@@ -151,6 +151,11 @@ test('nothing leaves the mat, and broken or endless toys are put away', async ()
   await until(() => toys.size === 1 && toys.has('good'), 'clean-up')
   r.doc.transact(() => { for (let i = 0; i < 60; i++) toys.set('t' + i, toy({})) })
   await until(() => toys.size === 40, 'the limit')
+  const decor = r.doc.getMap<Y.Map<any>>('decor'), thing = (o: object) => new Y.Map(Object.entries({ kind: 'sofa', x: 0, z: 0, ry: 0, size: 1, color: '#c2371f', ...o }))
+  r.doc.transact(() => { decor.set('good', thing({})); decor.set('a', thing({ kind: 'throne' })); decor.set('b', thing({ size: 'big' })); decor.set('c', 7 as any) })
+  await until(() => decor.size === 1 && decor.has('good'), 'clean-up')
+  r.doc.transact(() => { for (let i = 0; i < 120; i++) decor.set('d' + i, thing({})) })
+  await until(() => decor.size === 80, 'the limit')
 })
 
 test('a room with a damaged file is refused, and the rest carry on', async () => {

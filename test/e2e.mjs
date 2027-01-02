@@ -129,6 +129,14 @@ try {
   await lin.click('[aria-label="Back to daylight"]')
   pass('A marble comes to rest in the same place for both, and the light is shared')
 
+  await ada.click('.ruler >> text=Decorate'); await ada.click('.pick >> text=Sofa'); await ada.click('.tweak >> text=Bigger'); await ada.click('.deck [role=tab] >> text=Room'); await ada.click('.deck [aria-label=Sage]'); await ada.click('.deck >> text=Done')
+  await lin.waitForFunction(() => { const [s] = desk.decor.items.values(); return s?.kind === 'sofa' && s.size === 1.15 && desk.settings.get('wall') === '#a3b394' })
+  const piano = await ada.evaluate(() => desk.room.spawn('piano', { x: 4, z: 6, ry: 0 }))
+  await lin.waitForFunction((id) => desk.room.items.has(id), piano); await lin.evaluate(() => { window.heard = []; desk.sound.piano = (x, y, z, n) => heard.push(n) })
+  await ada.evaluate((id) => desk.windows.get(id).get('notes').set('67', 1), piano); await lin.waitForFunction(() => heard[0] === 67)
+  await ada.evaluate((id) => desk.windows.delete(id), piano)
+  pass("Lin sees Ada's decorating, and hears Ada's piano")
+
   await new Promise((r) => { server.once('exit', r); server.kill() })
   server = launch()
   await ready(server)

@@ -68,6 +68,7 @@ export class Sound {
   squeak(x: number, y: number, z: number) { this.tone(x, y, z, 'square', 620, 1150, 0.11, 0.07); this.tone(x, y, z, 'square', 1100, 560, 0.15, 0.06, 0.13) }
   /** A wooden bar, struck. */
   chime(x: number, y: number, z: number, f: number) { this.tone(x, y, z, 'sine', f, f * 0.998, 0.7, 0.32); this.tone(x, y, z, 'sine', f * 3.9, f * 3.88, 0.16, 0.09) }
+  piano(x: number, y: number, z: number, n: number) { const f = 440 * 2 ** ((n - 69) / 12); this.tone(x, y, z, 'triangle', f, f, 1.5, 0.3); this.tone(x, y, z, 'sine', f * 2, f * 2, 0.8, 0.1); this.tone(x, y, z, 'sine', f * 5.02, f * 5, 0.09, 0.05) }
   private burst(x: number, y: number, z: number, cut: number, time: number, loud: number, near = 2) {
     if (this.muted || this.ctx.state !== 'running') return
     const t = this.ctx.currentTime, s = new AudioBufferSourceNode(this.ctx, { buffer: this.hiss() }), f = new BiquadFilterNode(this.ctx, { type: 'lowpass', frequency: cut }), g = new GainNode(this.ctx, { gain: loud }), p = this.panner(x, y, z, near)

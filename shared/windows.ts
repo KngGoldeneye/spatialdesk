@@ -14,6 +14,11 @@ const PARTS: Record<WindowType, Record<string, () => unknown>> = {
   picture: { src: () => '', caption: () => '' },
   radio: { on: () => false, station: () => 0 },
   calculator: { sum: () => '' },
+  board: { cards: () => new Y.Array() },
+  calendar: { events: () => new Y.Map() },
+  table: { cells: () => new Y.Map() },
+  flashcards: { cards: () => new Y.Array() },
+  piano: { notes: () => new Y.Map(), tune: () => [], plays: () => 0 },
   agent: { messages: () => new Y.Array(), holding: () => new Y.Map(), status: () => 'idle', at: () => null },
 }
 export function freshParts(type: WindowType): Record<string, unknown> {
@@ -29,4 +34,6 @@ export function isSound(type: WindowType, w: Y.Map<any>): boolean {
 
 export const MAX_PICTURE = 400_000
 export const pictureOk = (src: unknown): src is string => typeof src === 'string' && src.length < MAX_PICTURE && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src)
+export const BOARD_COLUMNS = ['To do', 'Doing', 'Done'] as const
+export const DAY_RE = /^\d{4}-\d\d-\d\d$/
 export const STATIONS = ['Rainy window', 'Neon drive', 'Music box'] as const
